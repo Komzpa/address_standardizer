@@ -151,5 +151,17 @@ BEGIN
 END
 $$;
 
+DO $long_house_number$
+DECLARE
+	standardized stdaddr;
+BEGIN
+	standardized := standardize_address(
+		'us_lex', 'us_gaz', 'us_rules', repeat('0', 249) || ' Main St', 'Boston MA 02101');
+	IF standardized IS NULL OR standardized.house_num IS DISTINCT FROM '0' THEN
+		RAISE EXCEPTION 'long house number was not safely truncated: %', standardized;
+	END IF;
+END
+$long_house_number$;
+
 SELECT 'security_bounds_ok';
 -- End of security bounds regression.
