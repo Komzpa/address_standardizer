@@ -1,3 +1,5 @@
+include upgradeable_versions.mk
+
 #
 # address_standardizer
 #
@@ -9,6 +11,7 @@ DATA_EXTENSION_BR = address_standardizer_data_br
 # To set the version, edit the default in the control file
 #
 AS_VERSION = $(shell grep default $(EXTENSION).control | cut -f2 -d'=' | tr -d "' ")
+UPGRADEABLE_FROM = $(filter-out $(AS_VERSION),$(UPGRADEABLE_VERSIONS))
 
 #
 # Use default PostgreSQL or change this to point to the
@@ -28,10 +31,15 @@ OBJS = $(SRCS:.c=.o)
 
 DATA_built = \
 	data/$(EXTENSION)--$(AS_VERSION).sql \
+	data/$(EXTENSION)--$(AS_VERSION)--ANY.sql \
 	data/$(EXTENSION)--ANY--$(AS_VERSION).sql \
+	$(UPGRADEABLE_FROM:%=data/$(EXTENSION)--%--ANY.sql) \
 	data/$(DATA_EXTENSION)--$(AS_VERSION).sql \
+	data/$(DATA_EXTENSION)--$(AS_VERSION)--ANY.sql \
 	data/$(DATA_EXTENSION)--ANY--$(AS_VERSION).sql \
+	$(UPGRADEABLE_FROM:%=data/$(DATA_EXTENSION)--%--ANY.sql) \
 	data/$(DATA_EXTENSION_BR)--$(AS_VERSION).sql \
+	data/$(DATA_EXTENSION_BR)--$(AS_VERSION)--ANY.sql \
 	data/$(DATA_EXTENSION_BR)--ANY--$(AS_VERSION).sql
 
 REGRESS_OPTS = --inputdir=test --outputdir=test
@@ -42,7 +50,8 @@ REGRESS = \
 	standardize_address_1 \
 	standardize_address_2 \
 	standardize_address_br \
-	security_bounds
+	security_bounds \
+	upgrade
 
 #PG_LIBS
 #LIBS +=
@@ -83,6 +92,9 @@ data/$(EXTENSION)--$(AS_VERSION).sql: data/$(EXTENSION)_core.sql | data
 
 data/$(EXTENSION)--ANY--$(AS_VERSION).sql: sql/12_functions.sql | data
 	cat $^ > $@
+
+data/%--ANY.sql: upgradeable_versions.mk | data
+	printf '%s\n' '-- Just tag extension version as "ANY"' '-- Installed by $(EXTENSION) $(AS_VERSION)' > $@
 
 data/$(DATA_EXTENSION)--$(AS_VERSION).sql: data/$(DATA_EXTENSION)_core.sql | data
 	cat $^ > $@

@@ -90,3 +90,50 @@ createdb contrib_regression
 createdb --template=template0 --encoding=LATIN1 --lc-collate=C --lc-ctype=C latin1_c_locale
 psql --no-psqlrc --quiet --dbname=latin1_c_locale --set=ON_ERROR_STOP=1 \
     --file="$repo_root/test/sql/latin1_c_locale.sql"
+
+as_version=$(grep default "$repo_root/address_standardizer.control" | cut -f2 -d'=' | tr -d "' ")
+extdir="$sharedir/extension"
+for ext in address_standardizer address_standardizer_data_us; do
+    for ver in 2.2.0 3.6.3 3.6.4 3.7.0; do
+        test -f "$extdir/${ext}--${ver}--ANY.sql"
+    done
+done
+
+# Simulate upgrading a database created from PostGIS 3.6.3 bundled scripts.
+{
+    cat "$repo_root/sql/01_types.sql"
+    sed -e '/CREATE OR REPLACE FUNCTION strip_explicit_country/,$d' \
+        -e "s|MODULE_PATHNAME|$pkglibdir/address_standardizer|g" \
+        "$repo_root/sql/12_functions.sql"
+} > "$extdir/address_standardizer--3.6.3.sql"
+
+cp "$repo_root/data/address_standardizer_data_us_core.sql" \
+    "$extdir/address_standardizer_data_us--3.6.3.sql"
+
+createdb upgrade_from_363
+psql --no-psqlrc --quiet --dbname=upgrade_from_363 --set=ON_ERROR_STOP=1 <<EOF
+CREATE EXTENSION address_standardizer VERSION '3.6.3';
+CREATE EXTENSION address_standardizer_data_us VERSION '3.6.3';
+INSERT INTO us_lex (seq, word, stdword, token) VALUES (1, 'ZZLEGACY363', 'ZZLEGACY363', 1);
+ALTER EXTENSION address_standardizer UPDATE;
+ALTER EXTENSION address_standardizer_data_us UPDATE;
+DO \$\$
+BEGIN
+    IF (SELECT extversion FROM pg_extension WHERE extname = 'address_standardizer') <> '$as_version' THEN
+        RAISE EXCEPTION 'address_standardizer did not upgrade to %', '$as_version';
+    END IF;
+    IF (SELECT extversion FROM pg_extension WHERE extname = 'address_standardizer_data_us') <> '$as_version' THEN
+        RAISE EXCEPTION 'address_standardizer_data_us did not upgrade to %', '$as_version';
+    END IF;
+    IF to_regprocedure('strip_explicit_country(text)') IS NULL THEN
+        RAISE EXCEPTION 'strip_explicit_country(text) missing after upgrade';
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM us_lex WHERE word = 'ZZLEGACY363' AND is_custom) THEN
+        RAISE EXCEPTION 'custom us_lex row lost during upgrade';
+    END IF;
+    IF (SELECT name FROM standardize_address('us_lex', 'us_gaz', 'us_rules', '1 MAIN ST', 'BOSTON MA')) IS DISTINCT FROM 'MAIN' THEN
+        RAISE EXCEPTION 'standardize_address failed after upgrade';
+    END IF;
+END
+\$\$;
+EOF
