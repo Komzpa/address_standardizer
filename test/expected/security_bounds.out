@@ -160,6 +160,16 @@ BEGIN
 	END IF;
 END
 $long_house_number$;
+CREATE TEMP TABLE t_rule_128 AS SELECT id, rule FROM us_rules;
+INSERT INTO t_rule_128(id, rule)
+SELECT 99999, repeat('1 ', 62) || '-1 ' || repeat('5 ', 62) || '-1 2 7';
+SELECT house_num
+FROM standardize_address('us_lex', 'us_gaz', 't_rule_128', '1 Main St', 'Boston, MA');
+ house_num 
+-----------
+ 1
+(1 row)
+
 SELECT 'security_bounds_ok';
       ?column?      
 --------------------

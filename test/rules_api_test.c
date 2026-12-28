@@ -67,11 +67,11 @@ check_maxnode_cleanup(ERR_PARAM *err_p)
 	}
 
 	/*
-	 * rules_add_rule() can leave last_node at MAXNODES after rejecting the
-	 * next node.  rules_free() must clean only the MAXNODES allocated pointer
-	 * slots, not last_node + 1.
+	 * Simulate a rejected node and an oversized count. Cleanup must stay
+	 * within the MAXNODES slots in both the trie and the output links.
 	 */
 	rules->last_node = MAXNODES;
+	rules->r_p->num_nodes = MAXNODES + 1;
 	rules_free(rules);
 
 	return 0;

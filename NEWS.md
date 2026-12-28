@@ -11,6 +11,12 @@
 
 ### Bug Fixes
 
+- Keep lexicon priorities consistent across installations
+  (Darafei Praliaskouski, ported from PostGIS)
+- Accept rules with exactly 128 terms
+  (Darafei Praliaskouski, ported from PostGIS)
+- Free partially initialized rules and track allocated trie nodes
+  (Darafei Praliaskouski, ported from PostGIS)
 - GH-23, Add `upgradeable_versions.mk` and `--ANY` upgrade scripts from
   PostGIS-bundled versions (`2.2.0` through `3.6.x`) and `3.7.0` for
   `address_standardizer` and `address_standardizer_data_us`
