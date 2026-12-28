@@ -149,6 +149,13 @@ int process_input( STAND_PARAM *s_p ) {
      }
      s_p -> LexNum++ ;
   }
+  /* Reserve the last slot for the analyzer's trailing FAIL/NULL sentinel. */
+  if ( s_p -> LexNum >= MAXLEX ) {
+     CLIENT_ERR( s_p -> errors ) ;
+     RET_ERR( "process_input: too many lexemes" ,
+              s_p -> errors ,
+              FALSE ) ;
+  }
   return TRUE ;
 }
 
@@ -909,10 +916,12 @@ static int set_lexeme( STAND_PARAM *s_p ,
                        DEF *start_def ,
                        char *text ) {
    LEXEME *L ;
-   int n ;
+   int n = s_p -> LexNum ;
 
-   /* -- we need a limit -- */
-   if ( ( n = s_p -> LexNum ) >= MAXLEX ) {
+   /* Allow slot MAXLEX - 1 temporarily so reunite_mixed()/fix_mixed() can
+    * recombine adjacent morphs back below MAXLEX before process_input()
+    * enforces the sentinel-reserve limit. */
+   if ( n < FIRST_LEX_POS || n >= MAXLEX ) {
       CLIENT_ERR( s_p -> errors ) ;
       RET_ERR1( "set_lexeme: %s is one too many lexemes" ,
                 text ,

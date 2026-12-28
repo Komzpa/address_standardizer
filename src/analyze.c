@@ -31,7 +31,24 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <stddef.h>
 #include <string.h>
 #include "pagc_api.h"
+#ifndef PAGC_STANDALONE
+#include "miscadmin.h"
+#endif
 
+static inline void
+check_for_interrupts(void)
+{
+#ifndef PAGC_STANDALONE
+	CHECK_FOR_INTERRUPTS();
+#endif
+}
+
+/* Leave room for a trailing FAIL or NULL at index LexNum. */
+static int
+bounded_lex_count(const STAND_PARAM *stand)
+{
+	return Min(Max(stand->LexNum, FIRST_LEX_POS), MAXLEX - 1);
+}
 
 /* ------------------------------------------------------------
 A lookup string with a particular standardization is prevented
@@ -265,7 +282,7 @@ int get_next_stz( STAND_PARAM *__stand_param__ , int request_stz_in )
 	DEF **__best_defs__ = __stand_param__->best_defs ;
 	SYMB *__best_output__ = __stand_param__->best_output ;
 	STZ_PARAM *__stz_info__ = __stand_param__->stz_info ;
-	int n = __stand_param__->LexNum ;
+	int n = bounded_lex_count(__stand_param__);
 	int request_stz = request_stz_in ;
     STZ * __cur_stz__ ;
 	if (request_stz_in != FAIL)
@@ -409,31 +426,24 @@ static int delete_duplicate_stz(STZ_PARAM *__stz_info__, int request_stz)
       one. Return TRUE if this happens, otherwise FALSE
 	  -----------------------------------------------------------------------*/
 
-	int i ;
-	STZ **__stz_list__ = __stz_info__->stz_array ;
-	for (i = FIRST_STZ; i < request_stz; i ++)
-	{
-		SYMB a ;
-		SYMB *__cur_sym_ptr__ = __stz_list__[request_stz]->output ;
-		DEF **__stz_definitions__ = __stz_list__[request_stz]->definitions ;
-		SYMB *__prev_sym_ptr__ = __stz_list__[i]->output ;
-		DEF **__prev_stz_definitions__ = __stz_list__[i]->definitions ;
+	STZ **list = __stz_info__->stz_array;
+	const STZ *current = list[request_stz];
+	int i, pos;
 
-		while (( a = *__prev_sym_ptr__++ ) == *__cur_sym_ptr__++ )
+	for (i = FIRST_STZ; i < request_stz; i++)
+	{
+		const STZ *prev = list[i];
+
+		for (pos = FIRST_LEX_POS; pos < MAXLEX; pos++)
 		{
-			/* -------------------------------------------------------------
-				A differing definition, even if the output token is the same
-			could lead to a different result
-			-------------------------------------------------------------- */
-			if (*__prev_stz_definitions__++ != *__stz_definitions__++)
+			if (prev->output[pos] != current->output[pos])
+				break;
+			if (prev->definitions[pos] != current->definitions[pos])
+				return FALSE;
+			if (current->output[pos] == FAIL)
 			{
-				return FALSE ;
-			}
-			/*-- FAIL terminates output , so they're identical --*/
-			if (a == FAIL)
-			{
-				delete_stz(__stz_info__, request_stz) ;
-				return TRUE ;
+				delete_stz(__stz_info__, request_stz);
+				return TRUE;
 			}
 		}
 	}
@@ -455,7 +465,7 @@ static int evaluate_micro_l( STAND_PARAM *__stand_param__ )
 	int *__sym_sel__ = __stand_param__->cur_sym_sel ;
 	int *__num_defs__ = __stand_param__->def_cnt ;
 	LEXEME *__lexeme__ = __stand_param__->lex_vector ;
-	int n = __stand_param__->LexNum ;
+	int n = bounded_lex_count(__stand_param__);
 	/* 2009-08-15 : use lexicon types */
 	switch ( __stand_param__->start_state )
 	{
@@ -502,6 +512,8 @@ static int evaluate_micro_l( STAND_PARAM *__stand_param__ )
 	{
 		int marked ;
 		double seg_score ;
+
+		check_for_interrupts();
 		/* one duplicated def disqualifies this composition */
 		for (i = n-1 , marked = TRUE; i >= FIRST_LEX_POS; i --)
 		{
@@ -560,6 +572,8 @@ int evaluator(STAND_PARAM *__stand_param__)
 		do
 		{
 			int target_len ;
+
+			check_for_interrupts();
 			if ((target_len = prepare_target_pattern(__stand_param__)) == TARG_START)
 			{
 				continue ;
@@ -667,13 +681,15 @@ calls analyze.c (need_compression) gamma.c (refresh_transducer)
 ==============================================================*/
 static int prepare_target_pattern(STAND_PARAM *__stand_param__)
 {
-	int lex_pos, target_pos;
+	int lex_pos, target_pos = TARG_START;
 	int *__sym_sel__ = __stand_param__->cur_sym_sel ;
 	SYMB *__p_target__ = __stand_param__->target ;
 	int *__orig_pos__ = __stand_param__->orig_str_pos ;
-	int n = __stand_param__->LexNum ;
+	int n = bounded_lex_count(__stand_param__);
 	NODE **__g_function__ = __stand_param__->rules->gamma_matrix ;
-	for ( lex_pos = FIRST_LEX_POS , target_pos = TARG_START ; lex_pos < n ;lex_pos++ )
+
+	/* Compression emits at most one target symbol per lexeme. */
+	for (lex_pos = FIRST_LEX_POS; lex_pos < n; lex_pos++)
 	{
 		SYMB in_symb = __stand_param__->comp_lex_sym[lex_pos][__sym_sel__[lex_pos]] ;
 		/* ------------------------------------------------------------
@@ -812,7 +828,9 @@ static void scan_clause_tree(STAND_PARAM *__stand_param__,int start_state,int st
         SEG *__outer_seg__ ;
 		while (TRUE)
 		{
-            SEG *__inner_seg__ ;
+			SEG *__inner_seg__ ;
+
+			check_for_interrupts();
 			if (__keyw__ == NULL)
 			{
 				/*-- when we're out of keys for this class, get next class --*/
@@ -1047,11 +1065,9 @@ static STZ * copy_stz(STAND_PARAM *__stand_param__ ,double current_score)
       if it is MAX_STZ -- */
 	/* -- Take the Score of the last remaining item as the new cutoff,
       if it is greater than the current cutoff -- */
-	int i ;
-    int last_on_list ;
-    STZ *__cur_stz__ ;
-
-
+	int i, last_on_list;
+	int n = bounded_lex_count(__stand_param__);
+	STZ *__cur_stz__;
 	STZ_PARAM *__stz_info__ = __stand_param__->stz_info ;
 	STZ **__stz_list__ = __stz_info__->stz_array ;
 
@@ -1072,8 +1088,8 @@ static STZ * copy_stz(STAND_PARAM *__stand_param__ ,double current_score)
 	__cur_stz__->score = current_score ;
 	__cur_stz__->raw_score = current_score ;
 
-	/*-- Initialize the output vector - but is this necessary ? --*/
-	for (i = FIRST_LEX_POS;i <= __stand_param__->LexNum;i++)
+	/* Initialize the output including its terminator. */
+	for (i = FIRST_LEX_POS; i <= n; i++)
 	{
 		__cur_stz__->output[i] = FAIL ;
 	}
@@ -1121,8 +1137,8 @@ calls analyze.c (copy_best)
 =======================================================================*/
 static void save_current_composition(STAND_PARAM *__stand_param__,SEG *__segments__, int depth, SYMB *__best_output__ , DEF **__best_defs__)
 {
-
-	int lex_pos ;
+	int lex_pos;
+	int n = bounded_lex_count(__stand_param__);
 	SEG *__seg__ ;
 	int *__sym_sel__ = __stand_param__->cur_sym_sel ;
 
@@ -1131,8 +1147,7 @@ static void save_current_composition(STAND_PARAM *__stand_param__,SEG *__segment
 		standardization for the same input - the letter W may be standardized
 		as W if a SINGLE or WEST if a DIRECT </remarks> --*/
 
-	/* -- use the whole target -- */
-	for ( lex_pos = FIRST_LEX_POS ; lex_pos < __stand_param__->LexNum ; lex_pos++ )
+	for (lex_pos = FIRST_LEX_POS; lex_pos < n; lex_pos++)
 	{
 		__best_defs__[lex_pos] = __stand_param__->def_array[lex_pos][__sym_sel__[lex_pos]] ;
 	}
@@ -1164,18 +1179,16 @@ called by analyze.c (save_current_composition)
 =======================================================================*/
 static int copy_best( STAND_PARAM *__stand_param__ , int *__sym_sel__ , SYMB output_symb , int beg , SYMB *__best_output__ )
 {
-	int lex_pos ;
-	int *__orig_pos__ = __stand_param__->orig_str_pos ;
+	int lex_pos;
+	int n = Min(__stand_param__->LexNum, MAXLEX);
+	const int *orig_pos = __stand_param__->orig_str_pos;
 
-	/*-- <remarks> <code>orig_pos</code> has the (multiple) LEXEME positions to which the
-      (single) output symbol corresponds - so we add that symbol to each of
-      the positions </remarks> --*/
+	if (beg < FIRST_LEX_POS || beg >= n)
+		return beg;
 
-	int next_target_pos = __orig_pos__[beg] + 1 ;
-	for ( lex_pos = beg ; __orig_pos__[lex_pos] < next_target_pos ; lex_pos ++ )
+	/* Expand this symbol over the lexemes compressed into its target position. */
+	for (lex_pos = beg; lex_pos < n && orig_pos[lex_pos] <= orig_pos[beg]; lex_pos++)
 	{
-		if ( lex_pos == __stand_param__->LexNum ) break ;
-
 		/*-- <remarks> Check for errant RIGHT_COMPRESS - put it back into STREET
 			if possible </remarks> --*/
 
