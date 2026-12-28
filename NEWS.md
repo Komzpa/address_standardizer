@@ -20,6 +20,10 @@
 - Reject addresses with 64 or more lexemes to prevent buffer overruns
   and allow query cancellation during clause analysis
   (reported by Sang Nguyễn; fixed by Darafei Praliaskouski)
+- GH-27, Fix leaks on allocation failure, check address field bounds,
+  and initialize token selection state. Run `cppcheck` and `clang-tidy`
+  in CI and with `make check-static-analysis`
+  (Darafei Praliaskouski, ported from PostGIS)
 - GH-23, Add `upgradeable_versions.mk` and `--ANY` upgrade scripts from
   PostGIS-bundled versions (`2.2.0` through `3.6.x`) and `3.7.0` for
   `address_standardizer` and `address_standardizer_data_us`

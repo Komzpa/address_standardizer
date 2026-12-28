@@ -29,12 +29,14 @@
 
 #ifdef DEBUG
 #define SET_TIME(a) gettimeofday(&(a), NULL)
-#define ELAPSED_T(a,b) \
-    elapsed = (b.tv_sec - a.tv_sec)*1000.0; \
-    elapsed += (b.tv_usec - a.tv_usec)/1000.0;
+
+static double elapsed_ms(struct timeval start, struct timeval end)
+{
+    return (end.tv_sec - start.tv_sec) * 1000.0 +
+           (end.tv_usec - start.tv_usec) / 1000.0;
+}
 #else
-#define SET_TIME(a) do { ; } while (0)
-#define ELAPSED_T(a,b) do { ; } while (0)
+#define SET_TIME(a) ((void)0)
 #endif
 
 #define MAX_RULE_LENGTH 128
@@ -87,7 +89,6 @@ typedef struct rules_columns
 
 
 /* Memory context hash table function prototypes */
-uint32 mcxt_ptr_hash_std(const void *key, Size keysize);
 static void CreateStdHash(void);
 static void AddStdHashEntry(MemoryContext mcxt, STANDARDIZER *std);
 static StdHashEntry *GetStdHashEntry(MemoryContext mcxt);
@@ -135,12 +136,11 @@ StdCacheDelete(void *ptr)
     DeleteStdHashEntry(context);
 }
 
-uint32
+static uint32
 mcxt_ptr_hash_std(const void *key, Size keysize)
 {
-    uint32 hashval;
-    hashval = DatumGetUInt32(hash_any(key, keysize));
-    return hashval;
+    Assert(keysize == sizeof(MemoryContext));
+    return DatumGetUInt32(hash_any(key, (int)keysize));
 }
 
 
@@ -153,7 +153,8 @@ CreateStdHash(void)
     ctl.entrysize = sizeof(StdHashEntry);
     ctl.hash = mcxt_ptr_hash_std;
 
-    StdHash = hash_create("PAGC Address Standardizer Backend MemoryContext Hash", STD_BACKEND_HASH_SIZE, &ctl, (HASH_ELEM | HASH_FUNCTION));
+    StdHash = hash_create("PAGC Address Standardizer Backend MemoryContext Hash", STD_BACKEND_HASH_SIZE, &ctl,
+                          (unsigned)HASH_ELEM | (unsigned)HASH_FUNCTION);
     DBG("CreateStdHash: created StdHash (%p)", StdHash);
 }
 
@@ -324,13 +325,15 @@ AddToStdPortalCache(StdPortalCache *STDCache, char *lextab, char *gaztab, char *
 
 	STDMemoryContext =  AllocSetContextCreate(STDCache->StdCacheContext,
 	                                          "PAGC STD Memory Context",
-	                                          ALLOCSET_SMALL_SIZES);
+	                                          ALLOCSET_SMALL_MINSIZE,
+                                              (Size)ALLOCSET_SMALL_INITSIZE,
+                                              (Size)ALLOCSET_SMALL_MAXSIZE);
 
 	/* PgSQL comments suggest allocating callback in the context */
 	/* being managed, so that the callback object gets cleaned along with */
 	/* the context */
 	callback = MemoryContextAlloc(STDMemoryContext, sizeof(MemoryContextCallback));
-	callback->arg = (void*)(STDMemoryContext);
+	callback->arg = STDMemoryContext;
 	callback->func = StdCacheDelete;
 	MemoryContextRegisterResetCallback(STDMemoryContext, callback);
 
@@ -532,7 +535,7 @@ static int parse_rule(char *buf, int *rule)
 
     for (;;) {
         char *end;
-        int value = strtol(buf, &end, 10);
+        int value = (int)strtol(buf, &end, 10);
 
         if (end == buf)
             return nr;
@@ -544,48 +547,73 @@ static int parse_rule(char *buf, int *rule)
 }
 
 
-#define FETCH_COL(TRGT,NAME,NAME2) \
-    TRGT->NAME = SPI_fnumber(SPI_tuptable->tupdesc,NAME2);\
-    if (TRGT->NAME == SPI_ERROR_NOATTRIBUTE) err++;
-
-#define CHECK_TYP(TRGT,NAME,TYPE) \
-    if (SPI_gettypeid(SPI_tuptable->tupdesc, TRGT->NAME) != TYPE) {\
-        DBG("CHECK_TYP: expecting %d, got: %d", TYPE, SPI_gettypeid(SPI_tuptable->tupdesc, TRGT->NAME));\
-        err++;\
-    }
-
-#define GET_INT_FROM_TUPLE(TRGT,WHICH,NULLMSG) \
-    binval = SPI_getbinval(tuple, tupdesc, WHICH, &isnull);\
-    if (isnull) { \
-        elog(NOTICE, NULLMSG); \
-        return -1; \
-    } \
-    TRGT = DatumGetInt32(binval);
-
-#define GET_TEXT_FROM_TUPLE(TRGT,WHICH) \
-    TRGT = SPI_getvalue(tuple, tupdesc, WHICH);
-
-
-static int fetch_lex_columns(SPITupleTable *tuptable, lex_columns_t *lex_cols)
+typedef struct
 {
-    int err = 0;
-    FETCH_COL(lex_cols,seq,"seq");
-    FETCH_COL(lex_cols,word,"word");
-    FETCH_COL(lex_cols,stdword,"stdword");
-    FETCH_COL(lex_cols,token,"token");
-    if (err) {
-        elog(NOTICE, "lexicon queries must return columns 'seq', 'word', 'stdword' and 'token'");
+    const char *name;
+    Oid type;
+    int *attnum;
+} spi_column_desc;
+
+static int fetch_spi_columns(TupleDesc tupdesc, const spi_column_desc *columns,
+                             int count, const char *missing_notice,
+                             const char *type_notice)
+{
+    int i;
+    bool missing = false;
+    bool wrong_type = false;
+
+    /* Check for missing columns before reporting type errors. */
+    for (i = 0; i < count; i++) {
+        *columns[i].attnum = SPI_fnumber(tupdesc, columns[i].name);
+        if (*columns[i].attnum == SPI_ERROR_NOATTRIBUTE)
+            missing = true;
+    }
+    if (missing) {
+        elog(NOTICE, "%s", missing_notice);
         return -1;
     }
-    CHECK_TYP(lex_cols,seq,INT4OID);
-    CHECK_TYP(lex_cols,word,TEXTOID);
-    CHECK_TYP(lex_cols,stdword,TEXTOID);
-    CHECK_TYP(lex_cols,token,INT4OID);
-    if (err) {
-        elog(NOTICE, "lexicon column types must be: 'seq' int4, 'word' text, 'stdword' text, and 'token' int4");
+
+    for (i = 0; i < count; i++) {
+        Oid actual = SPI_gettypeid(tupdesc, *columns[i].attnum);
+        if (actual != columns[i].type) {
+            DBG("check_spi_col_type: expecting %d, got: %d", columns[i].type, actual);
+            wrong_type = true;
+        }
+    }
+    if (wrong_type) {
+        elog(NOTICE, "%s", type_notice);
         return -1;
     }
     return 0;
+}
+
+static bool get_tuple_int32(HeapTuple tuple, TupleDesc tupdesc, int attnum,
+                            const char *null_msg, int *out)
+{
+    bool isnull;
+    Datum value = SPI_getbinval(tuple, tupdesc, attnum, &isnull);
+
+    if (isnull) {
+        elog(NOTICE, "%s", null_msg);
+        return false;
+    }
+    *out = DatumGetInt32(value);
+    return true;
+}
+
+static int fetch_lex_columns(SPITupleTable *tuptable, lex_columns_t *lex_cols)
+{
+    const spi_column_desc columns[] = {
+        {"seq", INT4OID, &lex_cols->seq},
+        {"word", TEXTOID, &lex_cols->word},
+        {"stdword", TEXTOID, &lex_cols->stdword},
+        {"token", INT4OID, &lex_cols->token}
+    };
+
+    return fetch_spi_columns(
+        tuptable->tupdesc, columns, lengthof(columns),
+        "lexicon queries must return columns 'seq', 'word', 'stdword' and 'token'",
+        "lexicon column types must be: 'seq' int4, 'word' text, 'stdword' text, and 'token' int4");
 }
 
 /*
@@ -634,12 +662,11 @@ static int load_lex(LEXICON *lex, char *tab)
     bool moredata = TRUE;
 #ifdef DEBUG
     struct timeval t1, t2;
-    double elapsed;
 #endif
     char *sql;
 
-    int ntuples;
-    int total_tuples = 0;
+    uint64 ntuples;
+    uint64 total_tuples = 0;
 
     lex_columns_t lex_columns = {.seq = -1, .word = -1, .stdword = -1, .token = -1};
 
@@ -672,7 +699,8 @@ static int load_lex(LEXICON *lex, char *tab)
         return -1;
     }
 
-    if ((SPIportal = SPI_cursor_open(NULL, SPIplan, NULL, NULL, true)) == NULL) {
+    SPIportal = SPI_cursor_open(NULL, SPIplan, NULL, NULL, true);
+    if (!SPIportal) {
         elog(NOTICE, "load_lex: SPI_cursor_open('%s') returns NULL", sql);
         return -1;
     }
@@ -697,33 +725,36 @@ static int load_lex(LEXICON *lex, char *tab)
         total_tuples += ntuples;
 
         if (ntuples > 0) {
-            int t;
-            Datum binval;
-            bool isnull;
+            uint64 t;
             SPITupleTable *tuptable = SPI_tuptable;
             TupleDesc tupdesc = SPI_tuptable->tupdesc;
 
             for (t = 0; t < ntuples; t++) {
-                //if (t%100 == 0) { DBG("    t: %i", t); }
                 HeapTuple tuple = tuptable->vals[t];
-                GET_INT_FROM_TUPLE(seq,lex_columns.seq,"load_lex: seq contains a null value");
-                GET_TEXT_FROM_TUPLE(word,lex_columns.word);
-                GET_TEXT_FROM_TUPLE(stdword,lex_columns.stdword);
-                GET_INT_FROM_TUPLE(token,lex_columns.token,"load_lex: token contains a null value");
+
+                if (!get_tuple_int32(tuple, tupdesc, lex_columns.seq,
+                                     "load_lex: seq contains a null value", &seq))
+                    return -1;
+                word = SPI_getvalue(tuple, tupdesc, lex_columns.word);
+                stdword = SPI_getvalue(tuple, tupdesc, lex_columns.stdword);
+                if (!get_tuple_int32(tuple, tupdesc, lex_columns.token,
+                                     "load_lex: token contains a null value", &token))
+                    return -1;
                 lex_add_entry(lex, seq, word, stdword, token);
             }
             //DBG("calling SPI_freetuptable");
             SPI_freetuptable(tuptable);
             //DBG("back from SPI_freetuptable");
         }
-        else
+        else {
             moredata = FALSE;
+        }
 
     }
 
     SET_TIME(t2);
-    ELAPSED_T(t1, t2);
-    DBG("Time to read %i lexicon records: %.1f ms.", total_tuples, elapsed);
+    DBG("Time to read " UINT64_FORMAT " lexicon records: %.1f ms.", total_tuples,
+        elapsed_ms(t1, t2));
 
     (void) total_tuples; // avoid an unused variable warning.
                          // must be after declaration to pet -Werror=declaration-after-statement
@@ -733,18 +764,13 @@ static int load_lex(LEXICON *lex, char *tab)
 
 static int fetch_rules_columns(SPITupleTable *tuptable, rules_columns_t *rules_cols)
 {
-    int err = 0;
-    FETCH_COL(rules_cols,rule,"rule");
-    if (err) {
-        elog(NOTICE, "rules queries must return column 'rule'");
-        return -1;
-    }
-    CHECK_TYP(rules_cols,rule,TEXTOID);
-    if (err) {
-        elog(NOTICE, "rules column type must be: 'rule' text");
-        return -1;
-    }
-    return 0;
+    const spi_column_desc columns[] = {
+        {"rule", TEXTOID, &rules_cols->rule}
+    };
+
+    return fetch_spi_columns(tuptable->tupdesc, columns, lengthof(columns),
+                             "rules queries must return column 'rule'",
+                             "rules column type must be: 'rule' text");
 }
 
 static int load_rules(RULES *rules, char *tab)
@@ -755,14 +781,13 @@ static int load_rules(RULES *rules, char *tab)
     bool moredata = TRUE;
 #ifdef DEBUG
     struct timeval t1, t2;
-    double elapsed;
 #endif
     char *sql;
 
     int rule_arr[MAX_RULE_LENGTH];
 
-    int ntuples;
-    int total_tuples = 0;
+    uint64 ntuples;
+    uint64 total_tuples = 0;
 
     rules_columns_t rules_columns = {.rule = -1};
 
@@ -791,7 +816,8 @@ static int load_rules(RULES *rules, char *tab)
         return -1;
     }
 
-    if ((SPIportal = SPI_cursor_open(NULL, SPIplan, NULL, NULL, true)) == NULL) {
+    SPIportal = SPI_cursor_open(NULL, SPIplan, NULL, NULL, true);
+    if (!SPIportal) {
         elog(NOTICE, "load_rules: SPI_cursor_open('%s') returns NULL", sql);
         return -1;
     }
@@ -815,15 +841,15 @@ static int load_rules(RULES *rules, char *tab)
         //DBG("Reading edges: %i - %i", total_tuples, total_tuples+ntuples);
 
         if (ntuples > 0) {
-            int t;
+            uint64 t;
             SPITupleTable *tuptable = SPI_tuptable;
             TupleDesc tupdesc = SPI_tuptable->tupdesc;
 
             for (t = 0; t < ntuples; t++) {
                 int nr;
-                //if (t%100 == 0) { DBG("    t: %i", t); }
                 HeapTuple tuple = tuptable->vals[t];
-                GET_TEXT_FROM_TUPLE(rule,rules_columns.rule);
+
+                rule = SPI_getvalue(tuple, tupdesc, rules_columns.rule);
                 nr = parse_rule(rule, rule_arr);
                 if (nr == -1) {
                     elog(NOTICE, "load_roles: rule exceeds 128 terms");
@@ -831,7 +857,7 @@ static int load_rules(RULES *rules, char *tab)
                 }
                 ret = rules_add_rule(rules, nr, rule_arr);
                 if (ret != 0) {
-                    elog(NOTICE,"load_roles: failed to add rule %d (%d): %s",
+                    elog(NOTICE,"load_roles: failed to add rule " UINT64_FORMAT " (%d): %s",
                          total_tuples+t+1, ret, rule);
                     return -1;
                 }
@@ -840,8 +866,9 @@ static int load_rules(RULES *rules, char *tab)
             SPI_freetuptable(tuptable);
             //DBG("back from SPI_freetuptable");
         }
-        else
+        else {
             moredata = FALSE;
+        }
 
         total_tuples += ntuples;
     }
@@ -854,8 +881,8 @@ static int load_rules(RULES *rules, char *tab)
 
 
     SET_TIME(t2);
-    ELAPSED_T(t1, t2);
-    DBG("Time to read %i rule records: %.1f ms.", total_tuples, elapsed);
+    DBG("Time to read " UINT64_FORMAT " rule records: %.1f ms.", total_tuples,
+        elapsed_ms(t1, t2));
 
     (void) total_tuples; // avoid an unused variable warning.
                          // must be after declaration to pet -Werror=declaration-after-statement

@@ -27,18 +27,18 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 #include <stddef.h>
 #include "pagc_api.h"
 
-static SYMB precedes_identifier_list[] = { BOXT , ROAD , AMPERS, UNITH , PRETYP , BUILDH , RR , FAIL } ;
-static SYMB precedes_route_list[] = { TYPE , QUALIF , PROV , FAIL } ;
+static const SYMB precedes_identifier_list[] = { BOXT , ROAD , AMPERS, UNITH , PRETYP , BUILDH , RR } ;
+static const SYMB precedes_route_list[] = { TYPE , QUALIF , PROV } ;
 #ifdef COMBINE_FRACTS_WITH_NUMBS
-static SYMB FractL[] = { FRACT , FAIL } ;
+static const SYMB FractL[] = { FRACT } ;
 #endif
-static SYMB NumberL[] = { NUMBER , FAIL } ;
-static SYMB RoadL[] = { ROAD , FAIL } ;
-static SYMB mixed_components[] = { NUMBER , WORD , SINGLE , FAIL } ;
-static SYMB RouteL[] = { RR , ROAD , FAIL } ;
-static SYMB MixedL[] = { MIXED , FAIL } ;
-static SYMB ProvL[] = { PROV , FAIL } ;
-static SYMB PostalL[] = { PCT, PCH, FAIL } ;
+static const SYMB NumberL[] = { NUMBER } ;
+static const SYMB RoadL[] = { ROAD } ;
+static const SYMB mixed_components[] = { NUMBER , WORD , SINGLE } ;
+static const SYMB RouteL[] = { RR , ROAD } ;
+static const SYMB MixedL[] = { MIXED } ;
+static const SYMB ProvL[] = { PROV } ;
+static const SYMB PostalL[] = { PCT, PCH } ;
 
 
 /* -- local prototypes -- */
@@ -61,52 +61,44 @@ static void reset_lexeme( LEXEME * ) ;
 static void combine_lexemes( STAND_PARAM * , struct morph * , DEF * ) ;
 static int phrase_from_morphs( struct morph * , char * , int  , int ) ;
 
-#define MAKE_DEFAULT_DEF_FIRST(DTOKEN,TOKEN) \
-   if ( ( glo_p -> default_def[DTOKEN] = create_def(TOKEN,NULL,0,TRUE,glo_p->process_errors) ) == NULL) \
-      return FALSE
-
-#define MAKE_DEFAULT_DEF_NEXT(DTOKEN,TOKEN) \
-   if ( ( glo_p->default_def[DTOKEN]->Next = create_def(TOKEN,NULL,1,TRUE,glo_p->process_errors)) == NULL) \
-      return FALSE
-
 /* --------------------------------------------------------------
 tokenize.c (setup_default_defs)
 called by standard.l (init_stand_process) when process is started
 calls lexicon.c (create_def)
-uses MACROS MAKE_DEFAULT_DEF_FIRST, MAKE_DEFAULT_DEF_NEXT,
-PAGC_CALLOC_STRUC
 --------------------------------------------------------------- */
-int setup_default_defs( PAGC_GLOBAL *glo_p ) {
+int setup_default_defs(PAGC_GLOBAL *glo_p) {
+   static const struct { DEFDEF slot; SYMB token; int order; } defs[] = {
+      { DFRACT,  FRACT,  0 }, { DSINGLE, SINGLE, 0 },
+      { DDOUBLE, DOUBLE, 0 }, { DWORDT,  WORD,   0 },
+      { DNUMBER, NUMBER, 0 }, { DMIXED,  MIXED,  0 },
+      { DPOSTH,  PCH,    0 }, { DPOSTT,  PCT,    0 },
+      { DZIPH,   NUMBER, 0 }, { DZIPT,   NUMBER, 0 },
+      { DDIRLET, SINGLE, 0 }, { DORD,    WORD,   0 },
+      { DUNIT,   NUMBER, 0 },
 
-   /* -- initialization-time allocation -- */
-   PAGC_CALLOC_STRUC(glo_p->default_def,DEF*,DUNIT+1,glo_p->process_errors,FALSE) ;
-   MAKE_DEFAULT_DEF_FIRST(DFRACT,FRACT);
-   MAKE_DEFAULT_DEF_FIRST(DSINGLE,SINGLE);
-   MAKE_DEFAULT_DEF_FIRST(DDOUBLE,DOUBLE);
-   MAKE_DEFAULT_DEF_FIRST(DWORDT,WORD);
-   MAKE_DEFAULT_DEF_FIRST(DNUMBER,NUMBER);
-   MAKE_DEFAULT_DEF_FIRST(DMIXED,MIXED);
-   MAKE_DEFAULT_DEF_FIRST(DPOSTH,PCH);
-   MAKE_DEFAULT_DEF_FIRST(DPOSTT,PCT);
-   MAKE_DEFAULT_DEF_FIRST(DZIPH,NUMBER);
-   MAKE_DEFAULT_DEF_FIRST(DZIPT,NUMBER);
-   MAKE_DEFAULT_DEF_FIRST(DDIRLET,SINGLE);
-   MAKE_DEFAULT_DEF_FIRST(DORD,WORD);
-   MAKE_DEFAULT_DEF_FIRST(DUNIT,NUMBER);
+      { DPOSTH,  MIXED,  1 }, { DPOSTT,  MIXED,  1 },
+      { DZIPH,   QUINT,  1 }, { DZIPT,   QUAD,   1 },
+      { DDIRLET, DIRECT, 1 }, { DORD,    ORD,    1 },
+      { DUNIT,   UNITT,  1 }
+   };
+   ERR_PARAM *errors = glo_p->process_errors;
+   size_t i;
 
-   /* second elements of the list */
-   MAKE_DEFAULT_DEF_NEXT(DPOSTH,MIXED) ;
-   MAKE_DEFAULT_DEF_NEXT(DPOSTT,MIXED) ;
-   MAKE_DEFAULT_DEF_NEXT(DZIPH,QUINT) ;
-   MAKE_DEFAULT_DEF_NEXT(DZIPT,QUAD) ;
+   glo_p->default_def = pagc_calloc(DUNIT + 1, sizeof(DEF *), errors);
+   if (!glo_p->default_def)
+      return FALSE;
+   for (i = 0; i < lengthof(defs); i++) {
+      DEFDEF slot = defs[i].slot;
+      DEF *def = create_def(defs[i].token, NULL, defs[i].order, TRUE, errors);
 
-   /* -- consider making DIRECT first, then SINGLE? -- */
-   MAKE_DEFAULT_DEF_NEXT(DDIRLET,DIRECT) ;
-   MAKE_DEFAULT_DEF_NEXT(DORD,ORD) ;
-
-   /* -- prefixed occupancy : 101-1750 Main St. -- */
-   MAKE_DEFAULT_DEF_NEXT(DUNIT,UNITT) ;
-   return TRUE ;
+      if (!def)
+         return FALSE;
+      if (defs[i].order == 0)
+         glo_p->default_def[slot] = def;
+      else
+         glo_p->default_def[slot]->Next = def;
+   }
+   return TRUE;
 }
 
 /* ----------------------------------------------------------------
@@ -114,18 +106,15 @@ tokenize.c (remove_default_defs)
 called by standard.l (close_stand_process) when process is finished
 calls lexicon.c (destroy_def_list)
 ----------------------------------------------------------------- */
-void remove_default_defs( PAGC_GLOBAL *glo_p ) {
-   DEFDEF i ;
+void remove_default_defs(PAGC_GLOBAL *glo_p) {
+   DEFDEF i;
 
-   if ( glo_p -> default_def != NULL ) {
-      for ( i = 0 ;
-            i < DUNIT+1 ;
-            i++ ) {
-         destroy_def_list ( glo_p -> default_def[ i ] ) ;
-      }
-   }
-   /* -- cleanup time memory release -- */
-   FREE_AND_NULL ( glo_p -> default_def ) ;
+   if (!glo_p->default_def)
+      return;
+   for (i = 0; i <= DUNIT; i++)
+      destroy_def_list(glo_p->default_def[i]);
+   free(glo_p->default_def);
+   glo_p->default_def = NULL;
 }
 
 /* ---------------------------------------------------------
@@ -151,10 +140,9 @@ int process_input( STAND_PARAM *s_p ) {
   }
   /* Reserve the last slot for the analyzer's trailing FAIL/NULL sentinel. */
   if ( s_p -> LexNum >= MAXLEX ) {
-     CLIENT_ERR( s_p -> errors ) ;
-     RET_ERR( "process_input: too many lexemes" ,
-              s_p -> errors ,
-              FALSE ) ;
+     CLIENT_ERR(s_p->errors);
+     pagc_error(s_p->errors, "process_input: too many lexemes");
+     return FALSE;
   }
   return TRUE ;
 }
@@ -166,14 +154,14 @@ are created
 called by standard.l (yylex)
 calls tokenize.c (process_lexeme) and util.c (upper_case)
 calls tokenize.c (next_morph)
-uses macros CLIENT_ERR, RET_ERR1
 --------------------------------------------------------- */
 int new_morph( STAND_PARAM *s_p ,
                DEFDEF t ,
                const char *s ,
                int length ) {
    struct morph *morph_vector;
-   int i , j ;
+   int i ;
+   int j ;
 
    morph_vector = s_p -> morph_array ;
    /* -- called by scanner to do one morpheme -- */
@@ -182,18 +170,15 @@ int new_morph( STAND_PARAM *s_p ,
 
    /* next_morph() runs after writing, so protect the array at its boundary. */
    if ( i < 0 || i >= MAXMORPHS ) {
-      CLIENT_ERR( s_p -> errors ) ;
-      RET_ERR( "next_morph: Too many morphemes in input",
-               s_p->errors,
-               FALSE) ;
+      CLIENT_ERR(s_p->errors);
+      pagc_error(s_p->errors, "next_morph: Too many morphemes in input");
+      return FALSE;
    }
 
    if ( length >= MAXTEXT ) {
-      CLIENT_ERR( s_p -> errors ) ;
-      RET_ERR1( "new_morph: %s is way too long",
-                s,
-                s_p->errors,
-                FALSE) ;
+      CLIENT_ERR(s_p->errors);
+      pagc_error(s_p->errors, "new_morph: %s is way too long", s);
+      return FALSE;
    }
 
    morph_vector[ i ]. Term = 0 ;
@@ -206,15 +191,13 @@ int new_morph( STAND_PARAM *s_p ,
    /* -- Is it time to look for a phrase? -- */
 
    if ( i == ( j + MAXPHRASE - 1 ) ) {
-      if ( ( s_p -> base_morph = process_lexeme( s_p ,
-                                                 i ,
-                                                 j ) ) == ERR_FAIL ) {
-
+      s_p -> base_morph = process_lexeme( s_p , i , j ) ;
+      if ( s_p -> base_morph == ERR_FAIL ) {
          return FALSE ;
       }
       s_p -> LexNum++ ;
    }
-   return ( next_morph( s_p ) ) ;
+   return next_morph( s_p ) ;
 }
 
 /*-----------------------------------------------------
@@ -222,14 +205,12 @@ tokenize.c (next_morph)
 increment the morph count
 called by new_morph
 return FALSE if too many
-uses macros CLIENT_ERR, RET_ERR
 ------------------------------------------------------*/
 static int next_morph( STAND_PARAM *s_p ) {
    if ( s_p -> cur_morph++ > MAXMORPHS ) {
-      CLIENT_ERR( s_p -> errors ) ;
-      RET_ERR( "next_morph: Too many morphemes in input",
-               s_p->errors,
-               FALSE) ;
+      CLIENT_ERR(s_p->errors);
+      pagc_error(s_p->errors, "next_morph: Too many morphemes in input");
+      return FALSE;
    }
    return TRUE ;
 }
@@ -311,7 +292,6 @@ static int process_lexeme( STAND_PARAM *s_p ,
    char LTarget[ MAXSTRLEN ] ;
    struct morph *morph_ptr ;
    DEF **d_p ;
-   LEXEME *lex_p ;
 
    d_p = s_p -> default_def ;
    morph_ptr = s_p -> morph_array ;
@@ -326,33 +306,27 @@ static int process_lexeme( STAND_PARAM *s_p ,
                                     base_m,
                                     Ceiling ) ;
 
-      if ( ( cur_entry = find_entry( s_p -> lexicon , /* 2007-11-20 hash table */
-                                     LTarget ) ) != NULL ) {
+      cur_entry = find_entry( s_p -> lexicon , LTarget ) ;
+      if ( cur_entry != NULL ) {
          /* -- Before accepting an entry from the lexicon, it may be
             necessary to establish that the entry does not subsume a
             more appropriate entry. -- */
 
-         lex_p = s_p -> lex_vector + s_p -> LexNum - 1 ;
-         if ( ( Ceiling > base_m ) &&
-              ( base_m > 0 ) &&
-              ( !strncmp( LTarget,
-                          "ST ",
-                          3 ) ) ) {
-            /* -- have we preempted street or saint by state? -- */
-            /* -- and what about at the end of the address? -- */
-            if ( is_route( cur_entry ) ) {
-               if ( find_def_type( lex_p -> DefList,
-                                   precedes_route_list ) ) {
-                 /* -- if the previous lexeme is any of the categories
-                    on precedes_route_list, we're okay -- */
-                  break ;
-               }
-               /* -- reject if preceded by a number -- */
-               if ( find_def_type( lex_p -> DefList ,
-                                   NumberL ) )
+         if ( Ceiling > base_m &&
+              base_m > 0 &&
+              !strncmp( LTarget , "ST " , 3 ) &&
+              is_route( cur_entry ) ) {
+            LEXEME *previous = &s_p -> lex_vector[ s_p -> LexNum - 1 ] ;
 
-                  continue ;
-            }
+            /* -- if the previous lexeme is any of the categories
+               on precedes_route_list, we're okay -- */
+            if ( find_def_type( previous -> DefList ,
+                                precedes_route_list , lengthof(precedes_route_list) ) )
+               break ;
+            /* -- reject if preceded by a number -- */
+            if ( find_def_type( previous -> DefList ,
+                                NumberL , lengthof(NumberL) ) )
+               continue ;
          }
          break ;
       }
@@ -388,7 +362,23 @@ static int process_lexeme( STAND_PARAM *s_p ,
                      morph_ptr ,
                      d_p  ) ;
    /* -- return position of next unprocessed morpheme -- */
-   return ( Ceiling + 1 ) ;
+   return Ceiling + 1 ;
+}
+
+/*-----------------------------------------------------
+tokenize.c (is_symb_on_list)
+called by tokenize.c (find_def_type, is_route)
+------------------------------------------------------*/
+static int is_symb_on_list( SYMB a ,
+                            const SYMB *list ,
+                            size_t count ) {
+   size_t i ;
+
+   for ( i = 0 ; i < count ; i++ ) {
+      if ( list[ i ] == a )
+         return TRUE ;
+   }
+   return FALSE ;
 }
 
 /*-----------------------------------------------------
@@ -403,7 +393,7 @@ static int is_route( ENTRY *E ) {
          D != NULL ;
          D = D -> Next ) {
       if ( is_symb_on_list( D -> Type ,
-                            RouteL ) ) {
+                            RouteL , lengthof(RouteL) ) ) {
          return TRUE ;
       }
    }
@@ -423,9 +413,8 @@ static int is_direction_letter( LEXEME *cur_lex_p ,
                                 char *LT ) {
    char c ;
 
-   if ( ( strlen( LT ) == 1 ) &&
-        ( no_space( prev_lex_p,
-                    morph_p   ) ) ) {
+   if ( strlen( LT ) == 1 &&
+        no_space( prev_lex_p , morph_p ) ) {
        c = *LT ;
        switch ( c ) {
           case 'N':
@@ -510,15 +499,15 @@ static int is_zip( STAND_PARAM *s_p ,
    DEFDEF d ;
    char *cur_txt ;
    int alt_state ;
-   int tl ;
+   size_t tl ;
    LEXEME *cur_lex_p ;
 
    cur_lex_p = s_p -> lex_vector + s_p -> LexNum ;
    cur_txt = cur_lex_p -> Text ;
    tl = strlen( cur_txt ) ;
-   if ( ( find_def_type( cur_lex_p -> DefList,
-                         NumberL ) ) &&
-        ( tl > 3 ) ) {
+   if ( find_def_type( cur_lex_p -> DefList ,
+                        NumberL , lengthof(NumberL) ) &&
+        tl > 3 ) {
       /* -- US Zip code -- */
       if ( tl > 6 ) {
          return FALSE ;
@@ -558,7 +547,7 @@ static int is_zip( STAND_PARAM *s_p ,
    /* -- First check if lexeme created for Mixed, with a
       length of 2 on the last pass -- */
    if ( find_def_type( cur_lex_p -> DefList ,
-                       MixedL ) ) {
+                       MixedL , lengthof(MixedL) ) ) {
 
       if ( strlen( cur_txt ) != 2 ) {
          return FALSE ;
@@ -584,8 +573,7 @@ static int is_zip( STAND_PARAM *s_p ,
          }
       }
       /* -- if it ends with a digit, it's the tail -- */
-      d = ( ( alt_state ) ? DPOSTT :
-                            DPOSTH ) ;
+      d = alt_state ? DPOSTT : DPOSTH ;
       combine_lexemes( s_p ,
                        morph_p ,
                        d_p[ d ]  ) ;
@@ -631,8 +619,7 @@ static int is_zip( STAND_PARAM *s_p ,
 
    /* -- if it ends with a digit, it's the tail -- */
 
-   d = ( ( alt_state ) ? DPOSTT :
-                         DPOSTH ) ;
+   d = alt_state ? DPOSTT : DPOSTH ;
    combine_lexemes( s_p ,
                     morph_p ,
                     d_p[ d ]  ) ;
@@ -652,20 +639,20 @@ static void fix_mixed( STAND_PARAM *s_p ,
                        struct morph *morph_p  ) {
    /* -- recombine alphabet sequences and numeric sequences split apart by
       the lexical scanner - but only if they form an identifier. -- */
-   LEXEME *cur_lex_p, *prev_lex_p ;
+   LEXEME *cur_lex_p ;
+   LEXEME *prev_lex_p ;
 
-
-   cur_lex_p = s_p -> lex_vector + s_p -> LexNum ;
-   prev_lex_p = cur_lex_p - 1 ;
 
    if ( s_p -> LexNum < 2 )
       return ;
+   cur_lex_p = s_p -> lex_vector + s_p -> LexNum ;
+   prev_lex_p = cur_lex_p - 1 ;
    if ( !no_space( prev_lex_p ,
                    morph_p  ) ) {
       return ;
    }
    if ( !find_def_type( cur_lex_p -> DefList ,
-                        mixed_components ) ) {
+                        mixed_components , lengthof(mixed_components) ) ) {
       return ;
    }
 
@@ -674,9 +661,9 @@ static void fix_mixed( STAND_PARAM *s_p ,
       then we'll just merge this one in right away. -- */
 
    if ( find_def_type( prev_lex_p -> DefList ,
-                       MixedL ) &&
+                       MixedL , lengthof(MixedL) ) &&
         !find_def_type( prev_lex_p -> DefList ,
-                        PostalL ) ) {
+                        PostalL , lengthof(PostalL) ) ) {
       /* -- if the previous item is mixed and not a postal code -- */
 
       combine_lexemes( s_p ,
@@ -687,14 +674,14 @@ static void fix_mixed( STAND_PARAM *s_p ,
 
    /* -- The previous lexeme must be of the right kind to do a mix -- */
    if ( !find_def_type( prev_lex_p -> DefList ,
-                      mixed_components ) ) {
+                      mixed_components , lengthof(mixed_components) ) ) {
       return ;
    }
    /* -- If a road comes before a mixed, it might also be a PROV -- */
    if ( find_def_type( prev_lex_p -> DefList ,
-                     RoadL ) &&
+                     RoadL , lengthof(RoadL) ) &&
         !find_def_type( prev_lex_p -> DefList ,
-                      ProvL ) ) {
+                      ProvL , lengthof(ProvL) ) ) {
       return ;
    }
 
@@ -702,14 +689,13 @@ static void fix_mixed( STAND_PARAM *s_p ,
 
    prev_lex_p -- ;
    if ( !find_def_type( prev_lex_p -> DefList ,
-                        precedes_identifier_list ) ) {
+                        precedes_identifier_list , lengthof(precedes_identifier_list) ) ) {
       return ;
    }
 
    combine_lexemes( s_p ,
                     morph_p ,
                     d_p[ DMIXED ]  ) ;
-   return ;
 }
 
 /*-----------------------------------------------------
@@ -758,15 +744,15 @@ static void mark_hyphen_unit( int n ,
 
    cur_lex_p = lex_p + n ;
    if ( ( n != 1 ) ||
-        ( !find_def_type( ( cur_lex_p ) -> DefList ,
-                          NumberL ) ) ||
+        ( !find_def_type( cur_lex_p -> DefList ,
+                          NumberL , lengthof(NumberL) ) ) ||
         ( !find_def_type( ( cur_lex_p - 1 ) -> DefList,
-                          NumberL ) ) ) {
+                          NumberL , lengthof(NumberL) ) ) ) {
       return ;
    }
 
    cur_lex_p -- ;
-   if ( ( morph_p + ( cur_lex_p  -> EndMorph  ) ) -> Term == 3  ) {
+   if ( ( morph_p + cur_lex_p -> EndMorph ) -> Term == 3  ) {
       /* -- overwrite the old deflist -- */
       cur_lex_p -> DefList = def_ptr[DUNIT] ;
    }
@@ -785,7 +771,8 @@ static void numeric_tail( STAND_PARAM *s_p ,
 
    /* -- all subsequent items follow a number -- */
    int n ;
-   LEXEME *prev_lex_p , *cur_lex_p ;
+   LEXEME *prev_lex_p ;
+   LEXEME *cur_lex_p ;
 
 
    n = s_p -> LexNum ;
@@ -794,7 +781,7 @@ static void numeric_tail( STAND_PARAM *s_p ,
    cur_lex_p = s_p -> lex_vector + n ;
    prev_lex_p = cur_lex_p - 1 ;
    if ( !find_def_type( prev_lex_p -> DefList ,
-                        NumberL ) ) {
+                        NumberL , lengthof(NumberL) ) ) {
       return ;
    }
    if ( is_direction_letter( cur_lex_p ,
@@ -807,7 +794,7 @@ static void numeric_tail( STAND_PARAM *s_p ,
 
 #ifdef COMBINE_FRACTS_WITH_NUMBS
    if ( find_def_type( cur_lex_p -> DefList ,
-                       FractL ) ) {
+                       FractL , lengthof(FractL) ) ) {
 
       combine_lexemes( s_p ,
                        morph_p ,
@@ -852,7 +839,7 @@ static DEF *new_defs( struct morph *morph_p ,
    s = ( morph_p + pos ) -> Sym ;
 
    if ( Cur != NULL ) {
-      return( Cur -> DefList );
+      return Cur -> DefList ;
    }
    /* -- standardize ordinals as numbers -- do this before
       the Target is copied into the lexeme -- */
@@ -865,22 +852,7 @@ static DEF *new_defs( struct morph *morph_p ,
 #endif
 
    /* -- if no entry was found, just use the default list -- */
-   return ( d_p[ s ]  ) ;
-}
-
-/*-----------------------------------------------------
-tokenize.c (is_symb_on_list)
-called by tokenize.c (find_def_type, is_route)
-------------------------------------------------------*/
-int is_symb_on_list( SYMB a ,
-                     SYMB *List ) {
-   SYMB *s ;
-   for ( s = List ;
-         *s != FAIL ;
-         s++ )
-      if ( *s == a )
-         return TRUE ;
-   return FALSE ;
+   return d_p[ s ] ;
 }
 
 /*-----------------------------------------------------
@@ -892,14 +864,15 @@ called by tokenize.c (process_lexeme etc)
 return TRUE if found
 ------------------------------------------------------*/
 int find_def_type( DEF *df ,
-                   SYMB *slist ) {
+                   const SYMB *slist ,
+                   size_t count ) {
    DEF *d ;
 
    for ( d = df ;
          d != NULL ;
          d = d -> Next )
      if ( is_symb_on_list( d -> Type ,
-                           slist ) )
+                           slist , count ) )
         return TRUE ;
    return FALSE ;
 }
@@ -907,7 +880,6 @@ int find_def_type( DEF *df ,
 /*-----------------------------------------------------
 tokenize.c (set_lexeme)
 called by tokenize.c (process_lexeme)
-MACROS: CLIENT_ERR, RET_ERR1
 string.h (strcpy)
 ------------------------------------------------------*/
 static int set_lexeme( STAND_PARAM *s_p ,
@@ -922,11 +894,9 @@ static int set_lexeme( STAND_PARAM *s_p ,
     * recombine adjacent morphs back below MAXLEX before process_input()
     * enforces the sentinel-reserve limit. */
    if ( n < FIRST_LEX_POS || n >= MAXLEX ) {
-      CLIENT_ERR( s_p -> errors ) ;
-      RET_ERR1( "set_lexeme: %s is one too many lexemes" ,
-                text ,
-                s_p -> errors ,
-                FALSE ) ;
+      CLIENT_ERR(s_p->errors);
+      pagc_error(s_p->errors, "set_lexeme: %s is one too many lexemes", text);
+      return FALSE;
    }
    L = s_p -> lex_vector + n ;
    strcpy( L -> Text ,
@@ -964,7 +934,8 @@ static void combine_lexemes( STAND_PARAM *s_p ,
                              struct morph * morph_p ,
                              DEF *d ) {
    /* -- combine the current Lexeme with the previous one -- */
-    LEXEME *CurLexVector, *PrevLexVector ;
+    LEXEME *CurLexVector ;
+    LEXEME *PrevLexVector ;
 
     /* -- find the two lexemes to combine -- */
     CurLexVector = s_p -> lex_vector + s_p -> LexNum ;
@@ -992,8 +963,8 @@ static int phrase_from_morphs( struct morph *morph_vector ,
                                char *Dest ,
                                int beg ,
                                int end ) {
-   int i ,
-       a ;
+   int i ;
+   int a ;
 
    BLANK_STRING(Dest) ;
    snprintf(Dest, MAXTEXT, "%s", morph_vector[beg].Text);

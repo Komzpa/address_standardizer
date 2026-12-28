@@ -12,6 +12,7 @@
  *
  */
 
+#include <limits.h>
 #include <string.h>
 #include <stdlib.h>
 #include <ctype.h>
@@ -34,16 +35,10 @@
 #ifdef DEBUG
 #define DBG(format, arg...) elog(NOTICE, format, ##arg)
 #else
-#define DBG(format, arg...) \
-    do \
-    { \
-        ; \
-    } while (0)
+#define DBG(format, arg...) ((void)0)
 #endif
 
-const char *get_state_regex(const char *st);
 const char *parseaddress_cvsid(void);
-char *clean_leading_punct(char *s);
 static int is_parse_separator(unsigned char c);
 static size_t normalize_address_input(char *s);
 static size_t normalize_country_token(const char *src, char *dst, size_t dst_size);
@@ -192,19 +187,19 @@ ends_with_supported_macro(const char *s)
     if (!s || *s == '\0')
         return false;
 
-    rc = match((char *)us_zip_regex, (char *)s, macro_ovect, 0);
+    rc = match(us_zip_regex, s, macro_ovect, 0);
     if (rc >= 2)
         return true;
 
-    rc = match((char *)canada_zip_regex, (char *)s, macro_ovect, PARSE_CASELESS);
+    rc = match(canada_zip_regex, s, macro_ovect, PARSE_CASELESS);
     if (rc >= 1)
         return true;
 
-    rc = match((char *)us_ca_state_regex, (char *)s, macro_ovect, PARSE_CASELESS);
+    rc = match(us_ca_state_regex, s, macro_ovect, PARSE_CASELESS);
     if (rc > 0)
         return true;
 
-    rc = match("\\b(\\d{2,4})$", (char *)s, macro_ovect, 0);
+    rc = match("\\b(\\d{2,4})$", s, macro_ovect, 0);
     if (rc < 2)
         return false;
 
@@ -212,7 +207,7 @@ ends_with_supported_macro(const char *s)
     *(state_probe + macro_ovect[0]) = '\0';
     (void)clean_trailing_punct(state_probe);
 
-    rc = match((char *)us_ca_state_regex, state_probe, macro_ovect, PARSE_CASELESS);
+    rc = match(us_ca_state_regex, state_probe, macro_ovect, PARSE_CASELESS);
     pfree(state_probe);
 
     return rc > 0;
@@ -277,7 +272,7 @@ strip_explicit_country_token(char *s, char *country_code)
     return extract_trailing_country(s, country_code);
 }
 
-const char *
+static const char *
 get_state_regex(const char *st)
 {
 #include "parseaddress-stcities.h"
@@ -291,7 +286,7 @@ get_state_regex(const char *st)
 
         if (!cmp)
             return stcities[i];
-        else if (cmp > 0)
+        if (cmp > 0)
             return NULL;
     }
     return NULL;
@@ -325,7 +320,7 @@ clean_trailing_punct(char *s)
     return ret;
 }
 
-char *
+static char *
 clean_leading_punct(char *s)
 {
     if (!s)
@@ -352,7 +347,7 @@ strtoupper(char *s)
 
 #if PCRE_VERSION <= 1
 int
-match(char *pattern, char *s, int *ovect, int options)
+match(const char *pattern, const char *s, int *ovect, int options)
 {
     const char *error;
     int erroffset;
@@ -368,14 +363,14 @@ match(char *pattern, char *s, int *ovect, int options)
 
     if (rc < 0)
         return rc;
-    else if (!rc)
+    if (!rc)
         rc = OVECPAIRS; // more matches than ovect can hold
 
     return rc;
 }
 #else
 int
-match(char *pattern, char *s, int *ovect, int options)
+match(const char *pattern, const char *s, int *ovect, int options)
 {
     int errorcode;
     PCRE2_SIZE erroffset;
@@ -383,6 +378,10 @@ match(char *pattern, char *s, int *ovect, int options)
     int rc;
     pcre2_match_data *match_data;
     const PCRE2_SIZE *ovect2;
+    size_t length = strlen(s);
+
+    if (length > INT_MAX)
+        return -99;
 
     re = pcre2_compile((PCRE2_SPTR8)pattern, PCRE2_ZERO_TERMINATED, options, &errorcode, &erroffset, NULL);
     if (!re)
@@ -390,7 +389,7 @@ match(char *pattern, char *s, int *ovect, int options)
 
     match_data = pcre2_match_data_create(OVECPAIRS, NULL);
 
-    rc = pcre2_match(re, (PCRE2_SPTR8)s, strlen(s), 0, 0, match_data, NULL);
+    rc = pcre2_match(re, (PCRE2_SPTR8)s, length, 0, 0, match_data, NULL);
 
     if (rc < 0)
     { // no match or error
@@ -404,13 +403,15 @@ match(char *pattern, char *s, int *ovect, int options)
         rc = OVECPAIRS;
     }
 
-    // copy the results out so we can free everything
-    // before returning
+    /* Offsets fit in the subject length. Keep -1 for unmatched groups. */
     ovect2 = pcre2_get_ovector_pointer(match_data);
     for (int i = 0; i < rc; i++)
     {
-        ovect[2 * i] = ovect2[2 * i];
-        ovect[2 * i + 1] = ovect2[2 * i + 1];
+        size_t start = 2 * (size_t)i;
+        size_t end = start + 1;
+
+        ovect[start] = ovect2[start] == PCRE2_UNSET ? -1 : (int)ovect2[start];
+        ovect[end] = ovect2[end] == PCRE2_UNSET ? -1 : (int)ovect2[end];
     }
 
     pcre2_code_free(re);
@@ -418,13 +419,6 @@ match(char *pattern, char *s, int *ovect, int options)
     return rc;
 }
 #endif
-
-#define RET_ERROR(a, e) \
-    if (!a) \
-    { \
-        *reterr = e; \
-        return NULL; \
-    }
 
 ADDRESS *
 parseaddress(HHash *stH, char *s, int *reterr)
@@ -434,7 +428,7 @@ parseaddress(HHash *stH, char *s, int *reterr)
 
     int ovect[OVECCOUNT];
     char *state = NULL;
-    char *regx;
+    const char *regx;
     size_t normalized_length;
     bool explicit_country = false;
     int rc;
@@ -482,7 +476,7 @@ parseaddress(HHash *stH, char *s, int *reterr)
 
     /* get US zipcode components */
 
-    rc = match((char *)us_zip_regex, s, ovect, 0);
+    rc = match(us_zip_regex, s, ovect, 0);
     if (rc >= 2)
     {
         ret->zip = (char *)palloc0((ovect[3] - ovect[2] + 1) * sizeof(char));
@@ -498,7 +492,7 @@ parseaddress(HHash *stH, char *s, int *reterr)
     /* get canada zipcode components */
     else
     {
-        rc = match((char *)canada_zip_regex, s, ovect, PARSE_CASELESS);
+        rc = match(canada_zip_regex, s, ovect, PARSE_CASELESS);
         if (rc >= 1)
         {
             ret->zip = (char *)palloc0((ovect[1] - ovect[0] + 1) * sizeof(char));
@@ -525,7 +519,7 @@ parseaddress(HHash *stH, char *s, int *reterr)
                 *(state_probe + ovect[0]) = '\0';
                 (void)clean_trailing_punct(state_probe);
 
-                rc = match((char *)us_ca_state_regex, state_probe, state_ovect, PARSE_CASELESS);
+                rc = match(us_ca_state_regex, state_probe, state_ovect, PARSE_CASELESS);
                 pfree(state_probe);
 
                 if (rc > 0)
@@ -545,7 +539,7 @@ parseaddress(HHash *stH, char *s, int *reterr)
 
     /* get state components */
 
-    rc = match((char *)us_ca_state_regex, s, ovect, PARSE_CASELESS);
+    rc = match(us_ca_state_regex, s, ovect, PARSE_CASELESS);
     if (rc > 0)
     {
         state = (char *)palloc0((ovect[1] - ovect[0] + 1) * sizeof(char));
@@ -579,7 +573,7 @@ parseaddress(HHash *stH, char *s, int *reterr)
         }
 
         /* check if it a Canadian Province */
-        rc = match((char *)canada_province_regex, ret->st, ovect, PARSE_CASELESS);
+        rc = match(canada_province_regex, ret->st, ovect, PARSE_CASELESS);
         if (rc > 0 && !explicit_country)
         {
             strcpy(ret->cc, "CA");
@@ -630,21 +624,21 @@ parseaddress(HHash *stH, char *s, int *reterr)
     DBG("parse_address: s=%s", s);
 
     regx = "(?:,\\s*)([^,]+)$";
-    rc = match((char *)regx, s, ovect, 0);
+    rc = match(regx, s, ovect, 0);
     if (rc <= 0)
     {
         /* look for state specific regex */
-        regx = (char *)get_state_regex(ret->st);
+        regx = get_state_regex(ret->st);
         if (regx)
-            rc = match((char *)regx, s, ovect, 0);
+            rc = match(regx, s, ovect, 0);
     }
     DBG("Checked for comma: %d", rc);
     if (rc <= 0 && ret->st && strlen(ret->st))
     {
         /* look for state specific regex */
-        regx = (char *)get_state_regex(ret->st);
+        regx = get_state_regex(ret->st);
         if (regx)
-            rc = match((char *)regx, s, ovect, 0);
+            rc = match(regx, s, ovect, 0);
     }
     DBG("Checked for state-city: %d", rc);
     if (rc <= 0)
@@ -652,7 +646,7 @@ parseaddress(HHash *stH, char *s, int *reterr)
         /* run through the regx's and see if we get a match */
         for (int i = 0; i < nreg; i++)
         {
-            rc = match((char *)t_regx[i], s, ovect, 0);
+            rc = match(t_regx[i], s, ovect, 0);
             DBG("    rc=%d, i=%d", rc, i);
             if (rc > 0)
                 break;
@@ -679,7 +673,7 @@ parseaddress(HHash *stH, char *s, int *reterr)
        ampersand is used in both street names and landmarks so it is highly
        ambiguous -- */
     rc = match("^([^@]+)\\s*[@]\\s*([^@]+)$", s, ovect, 0);
-    if (rc > 0)
+    if (rc >= 3)
     {
         s[ovect[3]] = '\0';
         clean_trailing_punct(s + ovect[2]);

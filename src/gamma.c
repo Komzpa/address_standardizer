@@ -27,25 +27,19 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 #ifdef BUILD_API
 #include "pagc_std_api.h"
-RULES *rules_init( ERR_PARAM *err_p ) ;
 #endif
 
 /* -- local prototypes -- */
 static int initialize_link( ERR_PARAM *, KW *** , NODE ) ;
-static void classify_link( RULE_PARAM * , KW ***, KW *, NODE , SYMB , SYMB  ) ;
+static void classify_link( KW ***, KW *, NODE , SYMB , SYMB  ) ;
 static void add_failure_linkage( KW ***, NODE , NODE  ) ;
 static NODE **precompute_gamma_function( ERR_PARAM *, NODE ** , KW ***, NODE  ) ;
-static void set_memory_error( ERR_PARAM * ) ;
 
 static double load_value[ NUMBER_OF_WEIGHTS ] = {
    0.00, 0.325, 0.35 , 0.375 , 0.4 ,
    0.475 , 0.55, 0.6 , 0.65 , 0.675 ,
    0.7 , 0.75 , 0.8 , 0.825 , 0.85 ,
    0.9 , 0.95 , 1.00 } ;
-
-static void set_memory_error( ERR_PARAM *err_p ) {
-   LOG_MESS( "Insufficient Memory", err_p ) ;
-}
 
 /*---------------------------------------------------------------------------
 gamma.c (refresh_transducer)
@@ -54,7 +48,7 @@ The registry of matching keywords is regenerated with the use of the
 precomputed Gamma function, Output Links and the current target.
 ----------------------------------------------------------------------------*/
 void refresh_transducer( NODE *r ,
-                         SYMB *S ,
+                         const SYMB *S ,
                          NODE **gamma_function ) {
    NODE q ;
    int i ;
@@ -91,530 +85,361 @@ int is_output_symbol( SYMB sym ) {
    return TRUE ;
 }
 
+static NODE *create_trie_node(ERR_PARAM *err_p) {
+   NODE *node = pagc_calloc(MAXINSYM, sizeof(*node), err_p);
+   SYMB a;
+
+   if (!node)
+      return NULL;
+   for (a = 0; a < MAXINSYM; a++)
+      node[a] = FAIL;
+   return node;
+}
+
+/* The caller owns the storage, including any partial allocation. */
+static int init_rule_storage(RULE_PARAM *r_p, NODE ***trie, ERR_PARAM *err_p) {
+   r_p->rule_space = pagc_calloc(RULESPACESIZE, sizeof(*r_p->rule_space), err_p);
+   if (!r_p->rule_space)
+      return FALSE;
+
+   *trie = pagc_calloc(MAXNODES, sizeof(**trie), err_p);
+   if (!*trie)
+      return FALSE;
+
+   (*trie)[EPSILON] = create_trie_node(err_p);
+   if (!(*trie)[EPSILON])
+      return FALSE;
+   r_p->num_nodes = EPSILON + 1;
+
+   r_p->output_link = pagc_calloc(MAXNODES, sizeof(*r_p->output_link), err_p);
+   if (!r_p->output_link)
+      return FALSE;
+   r_p->key_space = pagc_calloc(MAXRULES, sizeof(*r_p->key_space), err_p);
+   return r_p->key_space && initialize_link(err_p, r_p->output_link, EPSILON);
+}
+
 #ifdef BUILD_API
 
-/*
-typedef struct RULES_s {
-    int ready;
-    int rule_number;
-    int last_node;
-    RULE_PARAM *r_p;
-    ERR_PARAM *err_p;
-    NODE **Trie;
-    SYMB *rule_end ;
-    SYMB *r ;
-} RULES;
-*/
+RULES *rules_init(ERR_PARAM *err_p) {
+   RULES *rules = pagc_calloc(1, sizeof(*rules), err_p);
 
-static int
-rules_populate(RULES *rules)
-{
-    ERR_PARAM *err_p = rules->err_p;
-    RULE_PARAM *r_p;
-    SYMB a;
+   if (!rules)
+      return NULL;
+   rules->err_p = err_p;
+   rules->last_node = EPSILON;
+   rules->r_p = pagc_calloc(1, sizeof(*rules->r_p), err_p);
+   if (!rules->r_p || !init_rule_storage(rules->r_p, &rules->Trie, err_p)) {
+      rules_free(rules);
+      return NULL;
+   }
 
-    PAGC_CALLOC_STRUC(r_p, RULE_PARAM, 1, err_p, FALSE);
-    rules->r_p = r_p;
-    PAGC_CALLOC_STRUC(r_p->rule_space, SYMB, RULESPACESIZE, err_p, FALSE);
-    PAGC_CALLOC_STRUC(rules->Trie, NODE *, MAXNODES, err_p, FALSE);
-    PAGC_CALLOC_STRUC(rules->Trie[EPSILON], NODE, MAXINSYM, err_p, FALSE);
-    r_p->num_nodes = 1;
-    for (a = 0; a < MAXINSYM; a++)
-        rules->Trie[EPSILON][a] = FAIL;
-
-    PAGC_CALLOC_STRUC(r_p->output_link, KW **, MAXNODES, err_p, FALSE);
-    PAGC_CALLOC_STRUC(r_p->key_space, KW, MAXRULES, err_p, FALSE);
-    if (!initialize_link(err_p, r_p->output_link, EPSILON))
-        return FALSE;
-
-    rules->r = r_p->rule_space;
-    rules->rule_end = r_p->rule_space + RULESPACESIZE;
-    return TRUE;
+   rules->r = rules->r_p->rule_space;
+   rules->rule_end = rules->r + RULESPACESIZE;
+   return rules;
 }
 
-RULES *
-rules_init(ERR_PARAM *err_p)
-{
-    RULES *rules;
+int rules_add_rule(RULES *rules, int num, const int *rule) {
+   int i;
+   int w;
+   SYMB t;
+   SYMB *rule_start;
+   SYMB *r;
+   NODE u;
+   NODE **trie;
+   KW *key;
+   KW ***links;
 
-    PAGC_CALLOC_STRUC(rules, RULES, 1, err_p, NULL);
-    rules->err_p = err_p;
-    rules->last_node = EPSILON;
-    if (!rules_populate(rules)) {
-        rules_free(rules);
-        return NULL;
-    }
-    return rules;
+   if (!rules)
+      return 1;
+   if (!rules->r_p)
+      return 2;
+   if (rules->ready)
+      return 3;
+   if (rules->rule_number >= MAXRULES) {
+      pagc_error(rules->err_p, "rules_add_rule: Too many rules are being added.");
+      return 4;
+   }
+
+   links = rules->r_p->output_link;
+   trie = rules->Trie;
+   r = rules->r;
+   key = &rules->r_p->key_space[rules->rule_number];
+   u = EPSILON;
+   rule_start = r;
+   if (rule_start > rules->rule_end) {
+      pagc_error(rules->err_p, "rules_add_rule: Too many rules for allocated memory.");
+      return 5;
+   }
+
+   for (i = 0;; i++, r++) {
+      if (i >= num) {
+         pagc_error(rules->err_p, "rules_add_rule: invalid rule structure.");
+         return 6;
+      }
+
+      *r = rule[i];
+      if (*r == FAIL) {
+         if (i == 0)
+            return 0;
+         break;
+      }
+      if (!is_input_symbol(*r)) {
+         pagc_error(rules->err_p, "rules_add_rule: Bad Input Token %d at rule %d", *r,
+                    rules->rule_number);
+         return 7;
+      }
+
+      if (trie[u][*r] == FAIL) {
+         if (++rules->last_node >= MAXNODES) {
+            pagc_error(rules->err_p, "rules_add_rule: Too many nodes in gamma function");
+            return 8;
+         }
+         trie[u][*r] = rules->last_node;
+         trie[rules->last_node] = create_trie_node(rules->err_p);
+         if (!trie[rules->last_node])
+            return 9;
+         rules->r_p->num_nodes = rules->last_node + 1;
+         if (!initialize_link(rules->err_p, links, rules->last_node)) {
+            return 10;
+         }
+      }
+      u = trie[u][*r];
+   }
+
+   key->Input = rule_start;
+   key->Length = i;
+   if (key->Length == 0) {
+      pagc_error(rules->err_p, "rules_add_rule: Error 0 length rule #%d", rules->rule_number);
+      return 11;
+   }
+
+   /* Output tokens follow the input terminator. */
+   r++;
+   rule_start = r;
+   while (TRUE) {
+      i++;
+      if (i >= num) {
+         pagc_error(rules->err_p, "rules_add_rule: invalid rule structure.");
+         return 6;
+      }
+      *r = rule[i];
+      if (*r == FAIL)
+         break;
+      if (!is_output_symbol(*r)) {
+         pagc_error(rules->err_p, "rules_add_rule: Rule File: Non-Token %d in Rule #%d\n", *r,
+                    rules->rule_number);
+         return 7;
+      }
+      r++;
+   }
+   key->Output = rule_start;
+
+   /* The final two tokens are the rule type and weight. */
+   if (i + 2 >= num) {
+      pagc_error(rules->err_p, "rules_add_rule: rule too short, missing type/weight tokens.");
+      return 6;
+   }
+   t = rule[i + 1];
+   w = rule[i + 2];
+   if (t < 0 || t >= MAX_CL) {
+      pagc_error(rules->err_p, "rules_add_rule: Rule File: Bad Type %d in Rule #%d\n", t,
+                 rules->rule_number);
+      return 7;
+   }
+   if (w < 0 || w >= NUMBER_OF_WEIGHTS) {
+      pagc_error(rules->err_p, "rules_add_rule: Rule File: Bad Weight %d in Rule #%d\n", w,
+                 rules->rule_number);
+      return 7;
+   }
+
+   classify_link(links, key, u, w, t);
+
+   rules->rule_number++;
+   rules->r = r + 1;
+   return 0;
 }
-
-
-int rules_add_rule(RULES *rules, int num, int *rule) {
-    int i ,
-        w ;
-    SYMB a ,
-         t ;
-    SYMB *rule_start , *r ;
-    NODE u ;
-    NODE **Trie ;
-    KW *keyw ,
-       *k_s ;
-    KW ***o_l ;
-
-    if ( !rules ) return 1;       /* error rules obj not initialized */
-    if ( !rules -> r_p ) return 2;  /* RULE_PARAM not allocated */
-    if ( rules -> ready ) return 3; /* rules have already be readied */
-    if ( rules -> rule_number >= MAXRULES ) {
-        RET_ERR( "rules_add_rule: Too many rules are being added.",
-                 rules -> err_p, 4);
-    }
-
-    /* get local copies of stuff saved in RULES */
-    o_l = rules -> r_p -> output_link ;
-    k_s = rules -> r_p -> key_space ;
-
-    Trie = rules -> Trie ;
-    r = rules -> r ;
-
-    keyw = k_s + rules -> rule_number ;
-    MEM_ERR(keyw, rules -> err_p, 5);
-
-    u = EPSILON ;
-    rule_start = r ; /* save rule start for inclusion in the record */
-    if ( rule_start > rules -> rule_end ) {
-        RET_ERR( "rules_add_rule: Too many rules for allocated memory.",
-                 rules -> err_p, 5);
-    }
-
-    for (i=0; ; i++, r++ ) {
-        if (i >= num) {
-            RET_ERR( "rules_add_rule: invalid rule structure.",
-                     rules -> err_p, 6);
-        }
-
-        *r = rule[i] ;
-        /* -- a fail at the beginning of a field indicates end of record
-           unless it's at the beginning of the record, in which case
-           it's the end of file -- */
-        if ( *r == FAIL ) {
-            if ( i == 0 ) return 0;
-            break;
-        }
-
-        /* -- check the input -- */
-        if ( !is_input_symbol( *r ) ) {
-            RET_ERR2( "rules_add_rule: Bad Input Token %d at rule %d",
-                      *r,
-                      rules -> rule_number ,
-                      rules -> err_p,
-                      7 ) ;
-        }
-
-        /* -- build the trie structure -- */
-        if ( Trie[ u ][ *r ] == FAIL ) {
-            if ( ++rules -> last_node >= MAXNODES ) {
-                RET_ERR( "rules_add_rule: Too many nodes in gamma function",
-                        rules -> err_p,
-                        8 ) ;
-            }
-            Trie[ u ][ *r ] = rules -> last_node ;
-            PAGC_CALLOC_STRUC(Trie[rules -> last_node],NODE,MAXINSYM,rules -> err_p,9) ;
-            rules->r_p->num_nodes = rules->last_node + 1;
-            for ( a = 0 ;
-                  a < MAXINSYM ;
-                  a++ ) {
-                Trie[ rules -> last_node ][ a ] = FAIL ;
-            }
-            if ( !initialize_link( rules -> err_p ,
-                                   o_l ,
-                                   rules -> last_node ) ) {
-                return 10;
-            }
-        }
-        u = Trie[ u ][ *r ] ;
-    } /* end of for loop */
-
-    keyw -> Input = rule_start ;
-    if ( ( keyw -> Length = i ) == 0 ) {
-        RET_ERR1( "rules_add_rule: Error 0 length rule #%d",
-                  rules -> rule_number,
-                  rules -> err_p,
-                  11 ) ;
-    }
-
-    /* -- read the output tokens into the rule_space -- */
-    r++ ; /* -- move to beginning of the output tokens -- */
-    rule_start = r ; /* -- remember the beginning -- */
-    while ( TRUE ) {
-        i++;
-        if ( i >= num ) {
-            RET_ERR( "rules_add_rule: invalid rule structure.",
-                     rules -> err_p, 6);
-        }
-        *r = rule[i] ;
-        if ( *r == FAIL ) break;
-        if ( !is_output_symbol( *r ) ) {
-            RET_ERR2( "rules_add_rule: Rule File: Non-Token %d in Rule #%d\n",
-                      *r ,
-                      rules -> rule_number,
-                      rules -> err_p,
-                      7 ) ;
-        }
-        r++ ;
-    }
-    keyw -> Output = rule_start ;
-
-    /* -- classify the output -- */
-    if ( i + 2 >= num ) {
-        RET_ERR( "rules_add_rule: rule too short, missing type/weight tokens.",
-                 rules -> err_p, 6 ) ;
-    }
-    i++ ;
-    t = rule[i] ;
-    i++ ;
-    w = rule[i] ;
-    if ( t < 0 || t >= MAX_CL ) {
-        RET_ERR2( "rules_add_rule: Rule File: Bad Type %d in Rule #%d\n",
-                  t ,
-                  rules -> rule_number ,
-                  rules -> err_p,
-                  7 ) ;
-    }
-    if ( w < 0 || w >= NUMBER_OF_WEIGHTS ) {
-        RET_ERR2( "rules_add_rule: Rule File: Bad Weight %d in Rule #%d\n",
-                  w ,
-                  rules -> rule_number ,
-                  rules -> err_p,
-                  7 ) ;
-    }
-
-    classify_link( rules -> r_p ,
-                   o_l ,
-                   keyw ,
-                   u ,
-                   w ,
-                   t ) ;
-
-    rules -> rule_number++ ;
-    rules -> r = ++r ; ;
-    return 0;
-}
-
 
 int rules_ready(RULES *rules) {
-    SYMB a;
+   if (!rules)
+      return 1;
+   if (!rules->r_p)
+      return 2;
+   if (rules->ready)
+      return 3;
 
-    if (!rules) return 1;       /* error rules obj not initialized */
-    if (!rules->r_p) return 2;  /* RULE_PARAM not allocated */
-    if (rules->ready) return 3; /* rules have already be readied */
+   rules->r_p->rules_read = rules->rule_number;
 
-    rules -> r_p -> rules_read = rules->rule_number ;
+   if (++rules->last_node >= MAXNODES) {
+      pagc_error(rules->err_p, "rules_ready: Too many nodes in gamma function");
+      return 4;
+   }
 
-    if ( ++rules -> last_node >= MAXNODES ) {
-        RET_ERR( "rules_ready: Too many nodes in gamma function" ,
-                 rules -> err_p, 4) ;
-    }
+   rules->r_p->num_nodes = rules->last_node;
 
-    /* -- change the EPSILON node transitions in preparation for Gamma -- */
-    for ( a = 0 ;
-          a < MAXINSYM ;
-          a++ ) {
-       if ( rules -> Trie[ EPSILON ][ a ] == FAIL ) {
-          rules -> Trie[ EPSILON ][ a ] = EPSILON ;
-       }
-    }
+   rules->r_p->gamma_matrix = precompute_gamma_function(
+       rules->err_p, rules->Trie, rules->r_p->output_link, rules->last_node);
+   pagc_free_2d(rules->Trie, rules->last_node);
+   rules->Trie = NULL;
+   if (!rules->r_p->gamma_matrix)
+      return 5;
 
-    rules -> r_p -> num_nodes = rules -> last_node ;
-
-    /* -- create the global Gamma function matrix -- */
-    if ( ( rules -> r_p -> gamma_matrix =
-            precompute_gamma_function( rules -> err_p,
-                                       rules -> Trie ,
-                                       rules -> r_p -> output_link ,
-                                       rules -> last_node ) ) == NULL ) {
-       PAGC_DESTROY_2D_ARRAY(rules -> Trie,NODE,rules -> last_node) ;
-       rules -> Trie = NULL ;
-       return 5 ;
-    }
-
-    /* -- no longer need the Trie -- */
-    PAGC_DESTROY_2D_ARRAY(rules -> Trie,NODE,rules -> last_node) ;
-    rules -> Trie = NULL ;
-
-/*
-    if ( glo_p -> log_init ) {
-       CLIENT_ERR( err_p ) ;
-       LOG_MESS2( "create_rules: Rules installed with %d nodes and %d rules",
-                  rules -> last_node ,
-                  rules->rule_number ,
-                  err_p ) ;
-    }
-*/
-
-    rules -> ready = 1 ;
-
-    return 0;
+   rules->ready = 1;
+   return 0;
 }
 
-void
-rules_free(RULES *rules)
-{
-    int num_nodes = 0;
+void rules_free(RULES *rules) {
+   int num_nodes = 0;
 
-    if (!rules)
-        return;
+   if (!rules)
+      return;
 
-    if (rules->r_p) {
-        num_nodes = rules->r_p->num_nodes;
-        if (num_nodes < 0)
-            num_nodes = 0;
-        else if (num_nodes > MAXNODES)
-            num_nodes = MAXNODES;
-        rules->r_p->num_nodes = num_nodes;
-    }
+   if (rules->r_p != NULL) {
+      num_nodes = rules->r_p->num_nodes;
+      if (num_nodes < 0)
+         num_nodes = 0;
+      else if (num_nodes > MAXNODES)
+         num_nodes = MAXNODES;
+      rules->r_p->num_nodes = num_nodes;
+   }
 
-    if (rules->Trie) {
-        PAGC_DESTROY_2D_ARRAY(rules->Trie, NODE, num_nodes);
-    }
-    destroy_rules(rules->r_p);
-    free(rules);
+   pagc_free_2d(rules->Trie, num_nodes);
+   destroy_rules(rules->r_p);
+   free(rules);
 }
 
 #else
 
-/*---------------------------------------------------------------------------
-gamma.c (create_rules)
-called by standard.l (init_stand_process)
-calls util.c (open_aux_file)
-calls gamma.c (initialize_link, is_input_symbol, is_output_symbol,
-classify_link,precompute_gamma_function)
-----------------------------------------------------------------------------*/
-RULE_PARAM *create_rules( const char *rule_name ,
-                          PAGC_GLOBAL *glo_p ) {
-   /* -- returns size of Gamma Function Matrix -- */
-   SYMB a ,
-        t ;
-   NODE u ;
-   int i ,
-       w ;
-   int is_eof = FALSE ;
-   int rule_number = 0 ;
-   int last_node = EPSILON ;
-   FILE *rule_file ;
-   SYMB *rule_start ,
-        *rule_end ,
-        *r ;
-   KW *keyw , *k_s ;
-   KW ***o_l ;
-   NODE **Trie ;
-   SYMB *r_s ;
-   RULE_PARAM *r_p ;
-   ERR_PARAM *err_p ;
+/* The file contains input tokens, -1, output tokens, -1, type and weight. */
+static int read_rule_file(FILE *rule_file, RULE_PARAM *r_p, NODE **trie, ERR_PARAM *err_p) {
+   SYMB t;
+   NODE u;
+   int i;
+   int w;
+   int rule_number = 0;
+   int last_node = EPSILON;
+   SYMB *rule_start;
+   SYMB *r;
+   SYMB *rule_end = r_p->rule_space + RULESPACESIZE;
+   KW *key;
+   KW ***links = r_p->output_link;
 
-   err_p = glo_p -> process_errors ;
-
-   PAGC_ALLOC_STRUC(r_p,RULE_PARAM,err_p,NULL) ;
-
-   /* -- initialize the statistics record -- */
-   r_p -> collect_statistics = FALSE ;
-   r_p -> total_best_keys = 0 ;
-   r_p -> total_key_hits = 0 ;
-
-
-   /* -- open the rule file, if possible -- */
-   if ( ( rule_file = open_aux_file( glo_p ,
-                                     rule_name ) ) == NULL ) {
-      return NULL ;
-   }
-   /* -- rule file has the format of i i ... i -1 o o ... o -1 t f -- */
-
-
-   /* -- storage for input and output records -- */
-   PAGC_CALLOC_STRUC(r_s,SYMB,RULESPACESIZE,err_p,NULL);
-
-   /* -- storage for temporary trie for rules -- */
-   PAGC_CALLOC_STRUC(Trie,NODE *,MAXNODES,err_p,NULL);
-
-   /* -- initialize the first( EPSILON ) node of the trie -- */
-   PAGC_CALLOC_STRUC(Trie[EPSILON],NODE,MAXINSYM,err_p,NULL);
-
-   for ( a = 0 ;
-         a < MAXINSYM ;
-         a++ ) {
-      Trie[ EPSILON ][ a ] = FAIL ;
-   }
-
-   /* -- storage for global output_link -- */
-   PAGC_CALLOC_STRUC(o_l,KW **,MAXNODES,err_p,NULL);
-   PAGC_CALLOC_STRUC(k_s,KW,MAXRULES,err_p,NULL);
-
-   rule_end = r_s + RULESPACESIZE ;
-   if ( !initialize_link( err_p ,
-                          o_l ,
-                          EPSILON ) ) {
-      return NULL ;
-   }
-   for ( r = r_s ;
-         !feof( rule_file ) ;
-         r++, rule_number++ ) {
-      if ( rule_number >= MAXRULES ) {
-         CLIENT_ERR( err_p ) ;
-         RET_ERR( "create_rules: Too many rules in file",
-                  err_p,
-                  NULL) ;
+   for (r = r_p->rule_space; !feof(rule_file); r++, rule_number++) {
+      if (rule_number >= MAXRULES) {
+         CLIENT_ERR(err_p);
+         pagc_error(err_p, "create_rules: Too many rules in file");
+         return FALSE;
       }
-      keyw = k_s + rule_number ;
-      MEM_ERR(keyw,err_p,NULL);
-      /* -- get input record -- */
-
-      u = EPSILON ;
-      rule_start = r ; /* -- save rule start for inclusion in record -- */
-      if ( rule_start > rule_end ) {
-         RET_ERR( "create_rules: Too many rules for allocated memory",
-                  err_p,
-                  NULL ) ;
+      key = r_p->key_space + rule_number;
+      u = EPSILON;
+      rule_start = r;
+      if (rule_start > rule_end) {
+         pagc_error(err_p, "create_rules: Too many rules for allocated memory");
+         return FALSE;
       }
-      for ( i = 0 ;
-            ;
-            i++, r++  ) {
-
-         /* -- read the first integer -- */
-         fscanf( rule_file,
-                 "%d",
-                 r ) ;
-         /* -- a fail at the beginning of a field indicates end of record
-            unless it's at the beginning of the record, in which case
-            it's the end of file -- */
-         if ( *r == FAIL ) {
-            if ( i == 0 ) {
-               is_eof = TRUE ;
-            }
-            break ;
-         }
-         /* -- check the input -- */
-         if ( !is_input_symbol( *r ) ) {
-            CLIENT_ERR( err_p ) ;
-            RET_ERR2( "create_rules: Rule file: Bad Input Token %d at rule %d",
-                      *r,
-                      rule_number ,
-                      err_p,
-                      NULL ) ;
+      for (i = 0;; i++, r++) {
+         fscanf(rule_file, "%d", r);
+         if (*r == FAIL)
+            break;
+         if (!is_input_symbol(*r)) {
+            CLIENT_ERR(err_p);
+            pagc_error(err_p, "create_rules: Rule file: Bad Input Token %d at rule %d", *r,
+                       rule_number);
+            return FALSE;
          }
 
-         /* -- build the trie structure -- */
-         if ( Trie[ u ][ *r ] == FAIL ) {
-            if ( ++last_node >= MAXNODES ) {
-               RET_ERR( "create_rules: Too many nodes in gamma function",
-                        err_p,
-                        NULL ) ;
+         if (trie[u][*r] == FAIL) {
+            if (++last_node >= MAXNODES) {
+               pagc_error(err_p, "create_rules: Too many nodes in gamma function");
+               return FALSE;
             }
-            Trie[ u ][ *r ] = last_node ;
-            PAGC_CALLOC_STRUC(Trie[last_node],NODE,MAXINSYM,err_p,NULL) ;
-            for ( a = 0 ;
-                  a < MAXINSYM ;
-                  a++ ) {
-               Trie[ last_node ][ a ] = FAIL ;
-            }
-            if ( !initialize_link( err_p ,
-                                   o_l ,
-                                   last_node ) ) {
-               return NULL ;
+            r_p->num_nodes = last_node + 1;
+            trie[u][*r] = last_node;
+            trie[last_node] = create_trie_node(err_p);
+            if (!trie[last_node])
+               return FALSE;
+            if (!initialize_link(err_p, links, last_node)) {
+               return FALSE;
             }
          }
-         u = Trie[ u ][ *r ] ;
+         u = trie[u][*r];
       }
-      if ( is_eof )
-         break ;
-      keyw -> Input = rule_start ;
-      if ( ( keyw -> Length = i ) == 0 ) {
-         CLIENT_ERR( err_p ) ;
-         RET_ERR1( "create_rules: Error Rule File: 0 length rule #%d",
-                   rule_number,
-                   err_p,
-                   NULL ) ;
+      if (i == 0) /* A leading FAIL marks the end of the file. */
+         break;
+      key->Input = rule_start;
+      key->Length = i;
+      if (key->Length == 0) {
+         CLIENT_ERR(err_p);
+         pagc_error(err_p, "create_rules: Error Rule File: 0 length rule #%d", rule_number);
+         return FALSE;
       }
 
-      /* -- read the output tokens into the rule_space -- */
-      r++ ; /* -- move to beginning of the output tokens -- */
-      rule_start = r ; /* -- remember the beginning -- */
-      while ( TRUE ) {
-         fscanf( rule_file,
-                 "%d",
-                 r ) ;
-         if ( *r == FAIL )
-            break ;
-         if ( !is_output_symbol( *r ) ) {
-            RET_ERR2( "create_rules: Rule File: Non-Token %d in Rule #%d\n",
-                      *r ,
-                      rule_number,
-                      err_p,
-                      NULL ) ;
+      /* Output tokens follow the input terminator. */
+      r++;
+      rule_start = r;
+      while (TRUE) {
+         fscanf(rule_file, "%d", r);
+         if (*r == FAIL)
+            break;
+         if (!is_output_symbol(*r)) {
+            pagc_error(err_p, "create_rules: Rule File: Non-Token %d in Rule #%d\n", *r,
+                       rule_number);
+            return FALSE;
          }
-         r++ ;
+         r++;
       }
-      keyw -> Output = rule_start ;
+      key->Output = rule_start;
 
-      /* -- classify the output -- */
-      fscanf( rule_file ,
-              "%d" ,
-              &t ) ;
-      fscanf( rule_file ,
-              "%d" ,
-              &w ) ;
+      /* The final two tokens are the rule type and weight. */
+      fscanf(rule_file, "%d", &t);
+      fscanf(rule_file, "%d", &w);
 
-      classify_link( r_p ,
-                     o_l ,
-                     keyw ,
-                     u ,
-                     w ,
-                     t ) ;
-   } /* -- end of file read -- */
-
-
-   r_p -> rule_space = r_s ;
-   r_p -> key_space = k_s ;
-   r_p -> output_link = o_l ;
-   r_p -> rules_read = rule_number ;
-
-   fclose( rule_file ) ;
-
-
-   if ( ++last_node >= MAXNODES ) {
-      RET_ERR( "create_rules: Too many nodes in gamma function" ,
-               err_p,
-               NULL) ;
-   }
-   /* -- change the EPSILON node transitions in preparation for Gamma -- */
-   for ( a = 0 ;
-         a < MAXINSYM ;
-         a++ ) {
-      if ( Trie[ EPSILON ][ a ] == FAIL ) {
-         Trie[ EPSILON ][ a ] = EPSILON ;
-      }
+      classify_link(links, key, u, w, t);
    }
 
-   /* -- create the global Gamma function matrix -- */
-   if ( ( r_p -> gamma_matrix = precompute_gamma_function( err_p,
-                                                           Trie ,
-                                                           o_l ,
-                                                           last_node ) ) == NULL ) {
-      return NULL ;
+   r_p->rules_read = rule_number;
+   return TRUE;
+}
+
+RULE_PARAM *create_rules(const char *rule_name, PAGC_GLOBAL *glo_p) {
+   ERR_PARAM *err_p = glo_p->process_errors;
+   RULE_PARAM *r_p = pagc_calloc(1, sizeof(*r_p), err_p);
+   NODE **trie = NULL;
+   FILE *rule_file;
+   int loaded;
+
+   if (!r_p)
+      return NULL;
+
+   rule_file = open_aux_file(glo_p, rule_name);
+   if (rule_file == NULL) {
+      free(r_p);
+      return NULL;
    }
 
-   /* -- no longer need the Trie -- */
-   PAGC_DESTROY_2D_ARRAY(Trie,NODE,last_node) ;
+   r_p->num_nodes = EPSILON + 1;
+   loaded = init_rule_storage(r_p, &trie, err_p) && read_rule_file(rule_file, r_p, trie, err_p);
+   fclose(rule_file);
 
-
-   r_p -> num_nodes = last_node ;
-
-   if ( glo_p -> log_init ) {
-      CLIENT_ERR( err_p ) ;
-      LOG_MESS2( "create_rules: Rules installed with %d nodes and %d rules",
-                 last_node ,
-                 rule_number ,
-                 err_p ) ;
+   if (loaded && r_p->num_nodes >= MAXNODES) {
+      pagc_error(err_p, "create_rules: Too many nodes in gamma function");
+      loaded = FALSE;
+   }
+   if (loaded) {
+      r_p->gamma_matrix =
+          precompute_gamma_function(err_p, trie, r_p->output_link, r_p->num_nodes);
+   }
+   pagc_free_2d(trie, r_p->num_nodes);
+   if (r_p->gamma_matrix == NULL) {
+      destroy_rules(r_p);
+      return NULL;
    }
 
-   return r_p ;
+   if (glo_p->log_init) {
+      CLIENT_ERR(err_p);
+      pagc_error(err_p, "create_rules: Rules installed with %d nodes and %d rules",
+                 r_p->num_nodes, r_p->rules_read);
+   }
+   return r_p;
 }
 
 #endif
@@ -622,62 +447,40 @@ RULE_PARAM *create_rules( const char *rule_name ,
 /*---------------------------------------------------------------------------
 gamma.c (destroy_rules)
 ----------------------------------------------------------------------------*/
-void destroy_rules( RULE_PARAM * r_p ) {
-   if ( r_p != NULL ) {
-      DBG("destroy_rules 1");
-      FREE_AND_NULL( r_p -> rule_space ) ;
-      DBG("destroy_rules 2");
-      FREE_AND_NULL( r_p -> key_space ) ;
-      DBG("destroy_rules 3");
-      if (r_p->output_link) {
-         PAGC_DESTROY_2D_ARRAY(r_p->output_link,KW*,r_p->num_nodes) ;
-      }
-      DBG("destroy_rules 4");
-      if (r_p->gamma_matrix) {
-         PAGC_DESTROY_2D_ARRAY(r_p->gamma_matrix,NODE,r_p->num_nodes) ;
-      }
-      DBG(" destroy_rules 5");
-      FREE_AND_NULL( r_p ) ;
-   }
+void destroy_rules(RULE_PARAM *r_p) {
+   if (!r_p)
+      return;
+
+   DBG("destroy_rules 1");
+   free(r_p->rule_space);
+   DBG("destroy_rules 2");
+   free(r_p->key_space);
+   DBG("destroy_rules 3");
+   pagc_free_2d(r_p->output_link, r_p->num_nodes);
+   DBG("destroy_rules 4");
+   pagc_free_2d(r_p->gamma_matrix, r_p->num_nodes);
+   DBG(" destroy_rules 5");
+   free(r_p);
 }
 
-/* ========================= Output Links ========================= */
-
-/*---------------------------------------------------------------------------
-gamma.c (initalize_link)
-called by gamma.c (create_rules)
-----------------------------------------------------------------------------*/
-static int initialize_link( ERR_PARAM *err_p ,
-                            KW ***o_l ,
-                            NODE u ) {
-   int cl ;
-
-   /* -- classification by clause type -- */
-
-   PAGC_CALLOC_STRUC(o_l[u],KW *,MAX_CL,err_p,FALSE);
-   for ( cl = 0 ;
-         cl < MAX_CL ;
-         cl++ ) {
-
-      o_l[ u ][ cl ] = NULL ;
-   }
-   return TRUE ;
+static int initialize_link(ERR_PARAM *err_p, KW ***links, NODE node) {
+   links[node] = pagc_calloc(MAX_CL, sizeof(KW *), err_p);
+   return links[node] != NULL;
 }
 
 /*---------------------------------------------------------------------------
 gamma.c (classify_link)
 called by gamma.c (create_rules)
 ----------------------------------------------------------------------------*/
-static void classify_link( RULE_PARAM *r_p ,
-                           KW ***o_l , /* -- 2006-11-02 : arg -- */
+static void classify_link( KW ***o_l , /* -- 2006-11-02 : arg -- */
                            KW *k ,
                            NODE u ,
                            SYMB w ,
                            SYMB c ) {
 
    /* -- classification by clause type -- */
-   KW * last_key ,
-      * penult ;
+   KW * last_key ;
+   KW * penult ;
 
    k -> hits = 0 ;
    k -> best = 0 ;
@@ -708,8 +511,8 @@ static void add_failure_linkage( KW ***o_l ,
    /* -- called by precompute_gamma_function
       -- x is the node in the failure function of the node u
       -- classification by clause type -- */
-   KW *k ,
-      *fk ;
+   KW *k ;
+   KW *fk ;
    int cl ;
 
    for ( cl = 0 ;
@@ -736,107 +539,74 @@ static void add_failure_linkage( KW ***o_l ,
    }
 }
 
-/*---------------------------------------------------------------------------
-gamma.c (precompute_gamma_function)
-called by gamma.c (create_rules)
-calls gamma.c (add_failure_linkage)
-----------------------------------------------------------------------------*/
-static NODE **precompute_gamma_function( ERR_PARAM *err_p ,
-                                         NODE **Trie ,
-                                         KW ***o_l ,
-                                         NODE n ) {
-   NODE u ,
-        ua ,
-        x ;
-   SYMB a ;
-   int i ,
-       j ;
-   NODE **Gamma ;
-   NODE *Failure ,
-        *Queue ;
+/* Visit each trie node after its failure transition has been computed. */
+static int populate_gamma(NODE **gamma, NODE **trie, KW ***links,
+                          NODE *failure, NODE *queue, NODE n) {
+   int head = 0;
+   int tail = 0;
+   SYMB a;
 
-   /* -- Storage for Failure Function -- */
-   Failure = calloc(n, sizeof(NODE));
-   if (!Failure) {
-      set_memory_error(err_p);
-      return NULL;
-   }
-   /* -- Storage for Breadth First Search Queue -- */
-   Queue = calloc(n, sizeof(NODE));
-   if (!Queue) {
-      set_memory_error(err_p);
-      FREE_AND_NULL(Failure);
-      return NULL;
-   }
+   for (a = 0; a < MAXINSYM; a++) {
+      NODE child = trie[EPSILON][a];
 
-   Gamma = calloc(n, sizeof(NODE *));
-   if (!Gamma) {
-      set_memory_error(err_p);
-      FREE_AND_NULL(Failure);
-      FREE_AND_NULL(Queue);
-      return NULL;
-   }
-   for (i = 0; i < n; i++) {
-      Gamma[i] = calloc(MAXINSYM, sizeof(NODE));
-      if (!Gamma[i]) {
-         set_memory_error(err_p);
-         PAGC_DESTROY_2D_ARRAY(Gamma,NODE,i);
-         FREE_AND_NULL(Failure);
-         FREE_AND_NULL(Queue);
-         return NULL;
+      if (child == FAIL)
+         child = EPSILON;
+      if (child < EPSILON || child >= n)
+         return FALSE;
+      gamma[EPSILON][a] = child;
+      failure[child] = EPSILON;
+      if (child != EPSILON) {
+         if (tail >= n)
+            return FALSE;
+         queue[tail++] = child;
       }
    }
 
-   u = EPSILON ;
-   i = 0 ;
-   for ( a = 0 ;
-         a < MAXINSYM ;
-         a++ ) {
-      x = Trie[ EPSILON ][ a ] ;
-      Gamma[ EPSILON ][ a ] = x ;
-      Failure[ x ] = EPSILON ;
-      /* -- add to Queue for breadth-first search -- */
-      if ( x != EPSILON ) {
-         Queue[ i++ ] = x ;
-      }
-   }
-   Queue[ i ] = FAIL ; /* -- terminate the list of nodes to process -- */
+   while (head < tail) {
+      NODE node = queue[head++];
+      NODE fallback = failure[node];
 
-   for ( j = 0 ;
-         Queue[ j ] != FAIL ;
-         j++ ) {
-      u = Queue[ j ] ;
-      /* -- get non-Fail transitions from Trie onto queue -- */
-      for ( a = 0 ;
-            a < MAXINSYM ;
-            a++ ) {
-         if ( ( x = Trie[ u ][ a ] ) != FAIL ) {
-           Queue[ i++ ] = x ;
-         }
-      }
-      Queue[ i ] = FAIL ; /* -- mark end of list -- */
-      x = Failure[ u ] ;
-      add_failure_linkage( o_l ,
-                           x ,
-                           u ) ;
-      for ( a = 0 ;
-            a < MAXINSYM ;
-            a ++ ) {
-         ua = Trie[ u ][ a ] ;
-         if ( ua != FAIL ) {
-            Gamma[ u ][ a ] = ua ;
-            Failure[ ua ] = Gamma[ x ][ a ] ;
+      add_failure_linkage(links, fallback, node);
+      for (a = 0; a < MAXINSYM; a++) {
+         NODE child = trie[node][a];
+
+         if (child == FAIL) {
+            gamma[node][a] = gamma[fallback][a];
          } else {
-            Gamma[ u ][ a ] = Gamma[ x ][ a ] ;
+            if (child < EPSILON || child >= n || tail >= n)
+               return FALSE;
+            queue[tail++] = child;
+            gamma[node][a] = child;
+            failure[child] = gamma[fallback][a];
          }
       }
    }
-   FREE_AND_NULL( Failure ) ;
-   FREE_AND_NULL( Queue ) ;
-   return Gamma ;
+   return TRUE;
 }
 
+static NODE **precompute_gamma_function(ERR_PARAM *err_p, NODE **trie,
+                                         KW ***links, NODE n) {
+   NODE **gamma = NULL;
+   NODE *failure;
+   NODE *queue;
 
+   if (n <= EPSILON)
+      return NULL;
+   failure = pagc_calloc(n, sizeof(*failure), err_p);
+   if (!failure)
+      return NULL;
+   queue = pagc_calloc(n, sizeof(*queue), err_p);
+   if (queue)
+      gamma = pagc_calloc_2d(n, MAXINSYM, sizeof(**gamma), err_p);
+   if (gamma && !populate_gamma(gamma, trie, links, failure, queue, n)) {
+      pagc_free_2d(gamma, n);
+      gamma = NULL;
+   }
+
+   free(queue);
+   free(failure);
+   return gamma;
+}
 
 static const char *rule_type_names[] = {
    "MACRO" , "MICRO" , "ARC" , "CIVIC" , "EXTRA"
@@ -844,7 +614,6 @@ static const char *rule_type_names[] = {
 
 /* =========================================
 gamma.c (output_rule_statistics)
-uses macro OPEN_ALLOCATED_NAME
 stdio.h (printf,fprintf,fflush,fclose)
 ===========================================*/
 #ifdef BUILD_API
@@ -855,17 +624,19 @@ int output_rule_statistics( RULE_PARAM *r_p ,
                             char *name ,
                             DS_Handle _file_sys_p ) {
 #endif
-   int i ,
-       found_count ,
-       n ;
+   int i ;
+   int found_count ;
+   int n ;
    SYMB *OL ;
-   char *sts_name = NULL ;
    FILE *sts_file = NULL ;
    KW * k ;
    KW * k_s ;
-   double hit_frequency ,
-          best_frequency ;
+   double hit_frequency ;
+   double best_frequency ;
 
+#ifdef BUILD_API
+   (void)err_p;
+#endif
    if ( !r_p -> collect_statistics ) {
       printf( "Statistics were not collected\n" ) ;
       return FALSE ;
@@ -873,7 +644,10 @@ int output_rule_statistics( RULE_PARAM *r_p ,
 
 #ifndef BUILD_API
    if ( name != NULL && name[ 0 ] != SENTINEL ) {
-      OPEN_ALLOCATED_NAME(sts_name,"sts",sts_file,name,"wb+",_file_sys_p,err_p,FALSE) ;
+      sts_file = pagc_open_allocated_file("sts", name, "wb+", _file_sys_p, err_p);
+      if (sts_file == NULL) {
+         return FALSE;
+      }
    }
 #endif
 
@@ -975,7 +749,6 @@ int output_rule_statistics( RULE_PARAM *r_p ,
    if ( sts_file != NULL ) {
       fflush( sts_file ) ;
       fclose( sts_file ) ;
-      FREE_AND_NULL( sts_name ) ;
    } else {
       fflush( stdout ) ;
    }

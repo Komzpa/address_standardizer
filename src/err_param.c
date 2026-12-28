@@ -21,120 +21,82 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 #undef DEBUG
 //#define DEBUG
 
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "pagc_api.h"
 
-static FILE *open_error_log ( const char *, DS_Handle , ERR_PARAM * ) ;
-static int turn_off_error_log( ERR_PARAM * ) ;
+static FILE *open_error_log(const char *, DS_Handle, ERR_PARAM *);
+static int turn_off_error_log(ERR_PARAM *);
 
-#define PRINT_ERROR( TEMP , MSG ) \
-      DBG( TEMP, MSG  ) ;
-
-#define RESET_ERR_P \
-   err_p -> first_err = 0 ; \
-   err_p -> last_err = 0 ; \
-   err_p -> next_fatal = TRUE ; \
-   err_mem = err_p -> err_array  ; \
-   err_p -> error_buf = err_mem -> content_buf ; \
-   err_mem -> is_fatal = TRUE ; \
-   BLANK_STRING( err_mem -> content_buf )
-
-
-
-/* ------------------------------------------------------------
-err_param.c (init_errors) :
-calls : err_param.c (open_error_log), stdlib.h (malloc, free) ,
-stdio.h (fprintf, fflush) stdlib.h (malloc,free)
---------------------------------------------------------------*/
-ERR_PARAM *init_errors( PAGC_GLOBAL *pagc_glo_p ,
-                        const char *log_name ) {
-   ERR_PARAM *err_p ;
-   ERR_REC *err_mem ;
-
-   err_p = ( ERR_PARAM * ) malloc( sizeof( ERR_PARAM ) ) ;
-   if ( err_p == NULL ) {
-#ifndef NO_STDERR_OUTPUT
-      PRINT_ERROR( "%s\n" ,
-                   "FATAL ERROR : Could not allocate memory for pagc_init_errors" ) ;
-#endif
-      return NULL ;
-   }
-
-   /* -- set up first record -- */
-   RESET_ERR_P ;
-   /* -- a null log_name means we don't log , but collect -- */
-   if ( log_name == NULL ) {
-      err_p -> stream = NULL ;
-   }
-   else {
-      err_p -> stream = open_error_log( log_name ,
-                                        pagc_glo_p -> _file_sys ,
-                                        err_p ) ;
-      if ( err_p -> stream == NULL ) {
-         FREE_AND_NULL( err_p ) ;
-#ifndef NO_STDERR_OUTPUT
-         PRINT_ERROR( "Could not create error log for pathname: %s\n" ,
-                       log_name ) ;
-#endif
-         return NULL ;
-      }
-   }
-   return err_p ;
+static void
+reset_errors(ERR_PARAM *err_p)
+{
+   err_p->first_err = 0;
+   err_p->last_err = 0;
+   err_p->next_fatal = TRUE;
+   err_p->err_array[0].is_fatal = TRUE;
+   err_p->error_buf = err_p->err_array[0].content_buf;
+   err_p->error_buf[0] = SENTINEL;
 }
 
+ERR_PARAM *
+init_errors(PAGC_GLOBAL *global, const char *log_name)
+{
+   ERR_PARAM *err_p = malloc(sizeof(*err_p));
 
-/* ------------------------------------------------------------
-err_param.c (close_errors)
-uses macros BLANK_STRING, FREE_AND_NULL, and PRINT_ERROR
---------------------------------------------------------------*/
-void close_errors( ERR_PARAM *err_p ) {
-   int is_fatal_error ;
-   char err_out_buf[ MAXSTRLEN ] ;
-
-
-   if ( err_p == NULL ) {
-      return ;
-   }
-
-   BLANK_STRING( err_out_buf ) ;
-
-   /* -- read each error into the buffer and then
-      output it as a single line -- */
-   while ( empty_errors( err_p ,
-                         &is_fatal_error ,
-                         err_out_buf ) ) {
-      if ( is_fatal_error ) {
+   if (!err_p) {
 #ifndef NO_STDERR_OUTPUT
-         PRINT_ERROR( "ERROR: %s\n" ,
-                      err_out_buf ) ;
-      } else {
-         PRINT_ERROR( "%s\n" ,
-                      err_out_buf ) ;
+      DBG("%s\n", "FATAL ERROR : Could not allocate memory for pagc_init_errors");
 #endif
-      }
-      BLANK_STRING( err_out_buf ) ;
+      return NULL;
    }
-   FREE_AND_NULL( err_p ) ;
+
+   reset_errors(err_p);
+   err_p->stream = NULL;
+   if (log_name) {
+      err_p->stream = open_error_log(log_name, global->_file_sys, err_p);
+      if (!err_p->stream) {
+#ifndef NO_STDERR_OUTPUT
+         DBG("Could not create error log for pathname: %s\n", log_name);
+#endif
+         free(err_p);
+         return NULL;
+      }
+   }
+   return err_p;
 }
 
-/* ------------------------------------------------------------
-err_param.c (turn_off_error_log)
-called by err_param.c (empty_errors)
-stdio.h (fclose)
---------------------------------------------------------------*/
-static int turn_off_error_log( ERR_PARAM *err_p ) {
-   ERR_REC *err_mem ;
+void
+close_errors(ERR_PARAM *err_p)
+{
+   int fatal;
+   char message[MAXSTRLEN] = "";
 
-   if ( ( err_p == NULL ) ||
-        ( err_p -> stream == NULL ) ) {
-      return FALSE ;
+   if (!err_p)
+      return;
+   while (empty_errors(err_p, &fatal, message)) {
+#ifndef NO_STDERR_OUTPUT
+      if (fatal)
+         DBG("ERROR: %s\n", message);
+      else
+         DBG("%s\n", message);
+#endif
+      message[0] = SENTINEL;
    }
-   fclose( err_p -> stream ) ;
-   err_p -> stream = NULL ;
-   RESET_ERR_P ;
-   return TRUE ;
+   free(err_p);
+}
+
+static int
+turn_off_error_log(ERR_PARAM *err_p)
+{
+   if (!err_p || !err_p->stream)
+      return FALSE;
+   fclose(err_p->stream);
+   err_p->stream = NULL;
+   reset_errors(err_p);
+   return TRUE;
 }
 
 /* ----------------------------------------------------------
@@ -155,7 +117,7 @@ int empty_errors( ERR_PARAM *err_p ,
 
    if ( err_p -> first_err >= err_p -> last_err ) {
       /* -- reset the counters -- */
-      RESET_ERR_P ;
+      reset_errors(err_p);
       return FALSE ; /* -- indicate empty -- */
    }
 
@@ -176,31 +138,29 @@ int empty_errors( ERR_PARAM *err_p ,
    return TRUE ; /* indicate error there */
 }
 
-/* ------------------------------------------------
-err_param.c (open_error_log) :
-called by init_errors
-calls : stdlib.h (free) stdio.h (fopen)
-uses macros OPEN_ALLOCATED_NAME, FREE_AND_NULL
---------------------------------------------------- */
-static FILE *open_error_log( const char *client_log_name ,
-                             DS_Handle _file_sys_p ,
-                             ERR_PARAM *err_p ) {
+static FILE *
+open_error_log(const char *name, DS_Handle file_sys, ERR_PARAM *err_p)
+{
 #ifdef BUILD_API
+   (void)name;
+   (void)file_sys;
+   (void)err_p;
    return NULL;
 #else
-   char *alloc_log_name ;
-   FILE *error_file ;
-
-   if ( client_log_name != NULL ) {
-      /* -- will overwrite previous log in same location -- */
-     OPEN_ALLOCATED_NAME(alloc_log_name,"err",error_file,client_log_name,"wb+",_file_sys_p,err_p,NULL) ;
-   }
-   FREE_AND_NULL( alloc_log_name ) ;
-   return error_file ;
+   return pagc_open_allocated_file("err", name, "wb+", file_sys, err_p);
 #endif
 }
 
+void
+pagc_error(ERR_PARAM *err_p, const char *fmt, ...)
+{
+   va_list args;
 
+   va_start(args, fmt);
+   vsnprintf(err_p->error_buf, MAXSTRLEN, fmt, args);
+   va_end(args);
+   register_error(err_p);
+}
 
 /* -----------------------------------------------------------
 err_param.c (register_error)
@@ -218,8 +178,7 @@ void register_error( ERR_PARAM *err_p ) {
    }
    if ( strlen( err_p -> error_buf ) > MAXSTRLEN ) {
 #ifndef NO_STDERR_OUTPUT
-      PRINT_ERROR( "Error message %s is too long" ,
-                    err_p -> error_buf ) ;
+      DBG("Error message %s is too long", err_p->error_buf);
 #endif
       return ;
    }
@@ -239,8 +198,7 @@ void register_error( ERR_PARAM *err_p ) {
 
    if ( err_p -> last_err == ( MAX_ERRORS - 1 ) ) {
 #ifndef NO_STDERR_OUTPUT
-      PRINT_ERROR( "%s is too many errors - losing old ones" ,
-                   err_p -> error_buf ) ;
+      DBG("%s is too many errors - losing old ones", err_p->error_buf);
 #endif
       /* -- move the whole array down a slot to make room for
          the next error. The first in the array disappears -- */
@@ -261,7 +219,6 @@ void register_error( ERR_PARAM *err_p ) {
    err_p -> error_buf = err_mem -> content_buf ;
    BLANK_STRING( err_mem -> content_buf ) ;
    err_p -> next_fatal = TRUE ;
-   return ;
 }
 
 

@@ -17,12 +17,10 @@ static int
 check_rule(ERR_PARAM *err_p, const char *label, int expected, int *rule, int num)
 {
 	RULES *rules;
-	char error_buf[MAXSTRLEN];
 	int rc;
 
 	memset(err_p, 0, sizeof(*err_p));
-	memset(error_buf, 0, sizeof(error_buf));
-	err_p->error_buf = error_buf;
+	err_p->error_buf = err_p->err_array[0].content_buf;
 
 	rules = rules_init(err_p);
 	if (!rules)
@@ -52,11 +50,9 @@ static int
 check_maxnode_cleanup(ERR_PARAM *err_p)
 {
 	RULES *rules;
-	char error_buf[MAXSTRLEN];
 
 	memset(err_p, 0, sizeof(*err_p));
-	memset(error_buf, 0, sizeof(error_buf));
-	err_p->error_buf = error_buf;
+	err_p->error_buf = err_p->err_array[0].content_buf;
 
 	rules = rules_init(err_p);
 	if (!rules)

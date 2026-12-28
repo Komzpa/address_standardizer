@@ -51,7 +51,7 @@ int lex_add_entry(LEXICON *lex, int seq, char *word, char
 void lex_free(LEXICON *lex);
 
 RULES *rules_init(ERR_PARAM *err_p);
-int rules_add_rule(RULES *rules, int num, int *rule);
+int rules_add_rule(RULES *rules, int num, const int *rule);
 int rules_add_rule_from_str(RULES *rules, char *rule);
 int rules_ready(RULES *rules);
 void rules_free(RULES *rules);
@@ -78,6 +78,6 @@ STDADDR *std_standardize(STANDARDIZER *std,
 			 int options);
 
 void stdaddr_free(STDADDR *stdaddr);
-void print_stdaddr(STDADDR *stdaddr);
+void print_stdaddr(STDADDR *result);
 
 #endif

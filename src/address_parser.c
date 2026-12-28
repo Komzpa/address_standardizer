@@ -17,7 +17,7 @@
 #define DBG(format, arg...)                     \
     elog(NOTICE, format , ## arg)
 #else
-#define DBG(format, arg...) do { ; } while (0)
+#define DBG(format, arg...) ((void)0)
 #endif
 
 Datum parse_address(PG_FUNCTION_ARGS);

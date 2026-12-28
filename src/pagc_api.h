@@ -27,7 +27,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #define DBG(format, arg...)                     \
     elog(NOTICE, format , ## arg)
 #else
-#define DBG(format, arg...) do { ; } while (0)
+#define DBG(format, arg...) ((void)0)
 #endif
 
 #include "pagc_tools.h"
@@ -48,7 +48,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #else
 
 #define SENTINEL '\0'
-#define BLANK_STRING(STR) *STR = SENTINEL
+#define BLANK_STRING(STR) (*(STR) = SENTINEL)
 #define MAXSTRLEN 256
 
 /* -- boolean -- */
@@ -57,8 +57,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #define FALSE 0
 #endif
 
-#define ERR_FAIL -2
-#define FAIL -1
+#define ERR_FAIL (-2)
+#define FAIL (-1)
 #define BOTH 2
 
 typedef int SYMB ;
@@ -96,7 +96,7 @@ typedef void * DS_Handle ;
 #define MAX_REDIRECTS 6
 #define COMMA ','
 #define NEITHER 0
-#define LEFT -1
+#define LEFT (-1)
 #define RIGHT 1
 #define OCCUPANCY_MULTIPLE 16
 #define EXACT_MICRO_MATCH 32
@@ -105,7 +105,7 @@ typedef void * DS_Handle ;
 #define EPSILON 0
 /* 2009-10-16 : increase size of MAXPHRASE and LANDMARK_ARRAY_WIDTH */
 #define MAXPHRASE 10
-#define LANDMARK_ARRAY_WIDTH 10 + MAXPHRASE
+#define LANDMARK_ARRAY_WIDTH (10 + MAXPHRASE)
 #define MAXFLDLEN MAXSTRLEN
 #define MAX_REC_SPACE 262144
 #define MAX_SCHEMAS 6 /* 2008-07-28 increased from 3 */
@@ -137,7 +137,7 @@ typedef void * DS_Handle ;
 #define PCH 27
 #define QUINT 28
 #define QUAD 29
-#define MAXINSYM QUAD + 1
+#define MAXINSYM (QUAD + 1)
 
 /* -- output symbols -- */
 #define BLDNG 0
@@ -158,7 +158,7 @@ typedef void * DS_Handle ;
 #define BOXT 15
 #define UNITH 16
 #define UNITT 17
-#define MAXOUTSYM UNITT + 1
+#define MAXOUTSYM (UNITT + 1)
 #define NEEDHEAD BOXH
 
 /* 2009-07-19 : redefinitions in a landmarks context :
@@ -186,7 +186,7 @@ needed to collect from standardization output. */
 #define CHAR_ALT_LEFT_RIGHT 11 /* 2008-07-30 : for alternate names */
 #endif
 
-#define ERR_READ -1
+#define ERR_READ (-1)
 #define OK_READ 0
 #define GOOD_READ 1
 #define MAX_EDIT_DIST 2
@@ -272,7 +272,7 @@ typedef int DEFDEF ;
 #define HIGH 15
 #define EXCELLENT 16
 #define PERFECT 17
-#define NUMBER_OF_WEIGHTS PERFECT + 1
+#define NUMBER_OF_WEIGHTS (PERFECT + 1)
 
 #define MAXDEF 8
 #define MAX_STZ 6 /* <revision date='2012-06-03'>return to 6</revision> */
@@ -394,8 +394,8 @@ typedef struct stz
     DS_Score_t score ; /* -- standardization score -- */
     DS_Score_t raw_score ;
     KW *build_key ; /* -- use to collect statistics -- */
-    DEF *definitions[MAXLEX] ; /* -- lexical or input definitions -- */
-    SYMB output[MAXLEX] ; /* -- output tokens -- */
+    DEF *definitions[MAXLEX + 1] ; /* -- lexical or input definitions -- */
+    SYMB output[MAXLEX + 1] ; /* -- output tokens -- */
 } STZ ;
 
 /* 2006-11-02 */
@@ -429,7 +429,7 @@ typedef struct stand_param
 	ENTRY **lexicon ;
 	ENTRY **address_lexicon ;
 	ENTRY **poi_lexicon ;
-	/*-- <revision date='2012-06-01'> Add gaz_lexicon to be triggered on __start_state__ = MACRO </revision> --*/
+	/*-- <revision date='2012-06-01'> Add gaz_lexicon to be triggered on start_state = MACRO </revision> --*/
 	ENTRY **gaz_lexicon ;
 	/*-- <revision date='2012-07-22'> Keep track of start_state </revision> --*/
 	int start_state ;
@@ -438,8 +438,8 @@ typedef struct stand_param
 	DEF **default_def ;
 	char **standard_fields ;
 	struct morph morph_array[MAXMORPHS] ;
-	SYMB best_output[MAXLEX] ;
-	SYMB target[MAXLEX] ; /* -- target for Aho-Corasick -- */
+	SYMB best_output[MAXLEX + 1] ;
+	SYMB target[MAXLEX + 1] ; /* -- target for Aho-Corasick -- */
 	LEXEME lex_vector[MAXLEX] ;
 	int cur_sym_sel[MAXLEX] ; /* -- currently selected symbol
                                   for each lexeme -- */
@@ -447,7 +447,7 @@ typedef struct stand_param
 	int def_cnt[MAXLEX] ; /* -- number of symbols for each lexeme -- */
 	NODE registry[MAXLEX + 1] ; /* -- Aho-Corasick : offsets to output
                                          links -- */
-	DEF *best_defs[MAXLEX] ;
+	DEF *best_defs[MAXLEX + 1] ;
 	DEF *def_array[MAXLEX][MAXDEF] ; /* -- the definitions for each
                                                lexeme -- */
 	SYMB comp_lex_sym[MAXLEX][MAXDEF] ; /* -- symbols for each lexeme -- */
@@ -770,22 +770,22 @@ typedef struct check_macro
 {
 	int in_line_string ;
 	SYMB last_checked ;
-	int __primary_in_reference__[4] ; // Each reference present marks this
-	int __secondary_in_reference__[4] ;
+	int primary_in_reference[4] ; // Each reference present marks this
+	int secondary_in_reference[4] ;
 	int action_alt_left ;
 #ifdef WITH_ALT_LEFT_RIGHT
 	int action_alt_right ;
 #endif
-	char __field_primary__[4][MAXSTRLEN] ;
-	char __field_secondary__[4][MAXSTRLEN];
-	char __field_alternate_primary__[4][MAXSTRLEN];
-	char __field_alternate_secondary__[4][MAXSTRLEN];
-	char __unstandard_left__[MAXSTRLEN] ;
-	char __unstandard_right__[MAXSTRLEN] ;
-	char __unstandard_alt_left__[MAXSTRLEN] ;
-	char __unstandard_alt_right__[MAXSTRLEN] ;
+	char field_primary[4][MAXSTRLEN] ;
+	char field_secondary[4][MAXSTRLEN];
+	char field_alternate_primary[4][MAXSTRLEN];
+	char field_alternate_secondary[4][MAXSTRLEN];
+	char unstandard_left[MAXSTRLEN] ;
+	char unstandard_right[MAXSTRLEN] ;
+	char unstandard_alt_left[MAXSTRLEN] ;
+	char unstandard_alt_right[MAXSTRLEN] ;
 	/*-- <remarks> These should be in the lexicon consulted for MACRO </remarks> --*/
-	const char __dummies__[4][6] ;
+	const char dummies[4][6] ;
 } CHECK_MACRO ;
 
 /* ===================== prototypes for functions ================ */
@@ -815,8 +815,7 @@ int process_input(STAND_PARAM *) ;
 int new_morph(STAND_PARAM *, DEFDEF, const char *, int) ;
 void set_term(STAND_PARAM *, int, const char *);
 
-int is_symb_on_list(SYMB, SYMB *) ;
-int find_def_type(DEF *, SYMB *) ;
+int find_def_type(DEF *, const SYMB *, size_t) ;
 
 /* -- export.c -- */
 void stuff_fields(STAND_PARAM *) ;
@@ -835,7 +834,7 @@ int evaluator(STAND_PARAM *) ;
 void output_raw_elements(STAND_PARAM *,ERR_PARAM *) ;
 
 /* -- gamma.c -- */
-void refresh_transducer(NODE *, SYMB *, NODE **) ;
+void refresh_transducer(NODE *, const SYMB *, NODE **) ;
 int is_input_symbol(SYMB) ;
 int is_output_symbol(SYMB) ;
 RULE_PARAM *create_rules(const char *, PAGC_GLOBAL *) ;
@@ -858,6 +857,7 @@ ERR_PARAM *init_errors(PAGC_GLOBAL *, const char *) ;
 void close_errors(ERR_PARAM *) ;
 int empty_errors(ERR_PARAM *, int *, char *) ;
 void register_error(ERR_PARAM *) ;
+void pagc_error(ERR_PARAM *, const char *fmt, ...) pg_attribute_printf(2, 3);
 void send_fields_to_error(ERR_PARAM *, char **) ;
 
 /* -- util.c -- */
@@ -998,272 +998,107 @@ int tokenize_landmark_words(char *, char **) ;
 
 #endif
 
-/* ============================ MACROS ========================== */
-
-#define IS_BLANK( STR ) *STR == SENTINEL
+#define IS_BLANK(str) (*(str) == SENTINEL)
 #define SPACE 0x20
+#define CLIENT_ERR(err) ((err)->next_fatal = FALSE)
 
-/* ================ ERROR MACROS ==================== */
+static inline void
+pagc_log_oom(ERR_PARAM *err_p)
+{
+   pagc_error(err_p, "Insufficient Memory");
+}
 
-#define LOG_DS_ERR( INTF, WHERE ) \
-	ds_copy_error( INTF , WHERE -> error_buf ) ; \
-	register_error( WHERE )
+static inline void *
+pagc_alloc(size_t size, ERR_PARAM *err_p)
+{
+   void *ptr = malloc(size);
 
-#define TERMINATE_INTERFACE( STATUS_REG_V , INTF , WHERE ) \
-	STATUS_REG_V = ds_terminate( INTF ) ; \
-	if ( STATUS_REG_V != DS_OK ) { \
-		LOG_DS_ERR( INTF, WHERE ) ; \
-	} \
-	ds_dispose_interface( INTF )
+   if (!ptr)
+      pagc_log_oom(err_p);
+   return ptr;
+}
 
-#define LOG_MESS(STR,WHERE) \
-   sprintf( WHERE -> error_buf , \
-            STR ) ; \
-   register_error( WHERE )
+static inline void *
+pagc_calloc(size_t count, size_t size, ERR_PARAM *err_p)
+{
+   void *ptr = calloc(count, size);
 
-#define LOG_MESS1( TEMP,INSERT,WHERE) \
-   sprintf( WHERE -> error_buf , \
-            TEMP, \
-            INSERT ) ; \
-   register_error( WHERE )
+   if (!ptr)
+      pagc_log_oom(err_p);
+   return ptr;
+}
 
-#define LOG_MESS2( TEMP,INSERT1,INSERT2,WHERE ) \
-   sprintf( WHERE -> error_buf , \
-            TEMP, \
-            INSERT1, \
-            INSERT2 ) ; \
-   register_error( WHERE )
+static inline char *
+pagc_strdup(const char *src, ERR_PARAM *err_p)
+{
+   size_t len = strlen(src) + 1;
+   char *copy = pagc_alloc(len, err_p);
 
-#define LOG_MESS3( TEMP,INSERT1,INSERT2,INSERT3,WHERE ) \
-   sprintf( WHERE -> error_buf , \
-            TEMP, \
-            INSERT1, \
-            INSERT2 , \
-            INSERT3 ) ; \
-   register_error( WHERE  )
+   if (copy)
+      memcpy(copy, src, len);
+   return copy;
+}
 
+static inline void
+pagc_free_2d(void *matrix, int rows)
+{
+   void **data = matrix;
+   int i;
 
-#define RET_ERR(STR,WHERE,RET) \
-   LOG_MESS(STR,WHERE) ; \
-   return RET
+   if (!data)
+      return;
+   for (i = 0; i < rows; i++)
+      free(data[i]);
+   free(data);
+}
 
-#define RET_ERR1(TEMP,INSERT,WHERE,RET) \
-   LOG_MESS1(TEMP,INSERT,WHERE) ; \
-   return RET
+static inline void *
+pagc_calloc_2d(int rows, size_t cols, size_t size, ERR_PARAM *err_p)
+{
+   void **data = pagc_calloc(rows, sizeof(*data), err_p);
+   int i;
 
-#define RET_ERR2(TEMP,INSERT1,INSERT2,WHERE,RET) \
-   LOG_MESS2(TEMP,INSERT1,INSERT2,WHERE) ; \
-   return RET
-
-#define RET_ERR3(TEMP,INSERT1,INSERT2,INSERT3,WHERE,RET) \
-   LOG_MESS3(TEMP,INSERT1,INSERT2,INSERT3,WHERE) ; \
-   return RET
-
-#define FATAL_EXIT exit(1)
-
-#define FATAL_ERR( MSG ) \
-   fprintf( stderr , MSG ) ; \
-   FATAL_EXIT
-
-#define CLIENT_ERR( PTR ) PTR -> next_fatal = FALSE
-
-#define MEM_ERR(PTR,WHERE,RET) \
-   if ( PTR == NULL ) {\
-      RET_ERR("Insufficient Memory",WHERE,RET) ; \
+   if (!data)
+      return NULL;
+   for (i = 0; i < rows; i++) {
+      data[i] = pagc_calloc(cols, size, err_p);
+      if (!data[i]) {
+         pagc_free_2d(data, i);
+         return NULL;
+      }
    }
+   return data;
+}
 
-/* ----------- ALLOCATION MACROS ----------- */
+#ifndef BUILD_API
+static inline FILE *
+pagc_open_allocated_file(const char *ext, const char *name, const char *mode,
+                         DS_Handle ds_sys, ERR_PARAM *err_p)
+{
+   char *path = ds_alloc_file_name(ds_sys, name, ext);
+   FILE *fp;
 
-#define PAGC_STORE_STR(DEST,SRC,WHERE,RET_VAL) \
-   DEST = (char * ) malloc( sizeof( char ) * ( strlen( SRC ) + 1 ) ) ; \
-   MEM_ERR(DEST,WHERE,RET_VAL) ; \
-   BLANK_STRING(DEST) ; \
-   strcpy(DEST,SRC)
-
-
-#define PAGC_ALLOC_STRUC(LOC,TYP,WHERE,EXIT_TYPE) \
-   LOC = ( TYP * ) malloc( sizeof( TYP ) ) ; \
-   MEM_ERR(LOC,WHERE,EXIT_TYPE)
-
-#define PAGC_CALLOC_STRUC(LOC,TYP,NUM,WHERE,EXIT_TYPE) \
-   LOC = ( TYP* ) calloc( (NUM) , sizeof( TYP ) ) ; \
-   MEM_ERR(LOC,WHERE,EXIT_TYPE)
-
-#define PAGC_CALLOC_2D_ARRAY(PTR,TYP,ROWS,COLS,WHERE,EXIT_TYPE) \
-   { \
-      TYP **temp_ptr ; \
-      int row_num ; \
-      PAGC_CALLOC_STRUC(temp_ptr,TYP*,ROWS,WHERE,EXIT_TYPE) ; \
-      for ( row_num = 0 ; row_num < ROWS ; row_num++ ) { \
-        /* Manual calloc: PAGC_CALLOC_STRUC can't clean up prior rows */ \
-        temp_ptr[row_num] = (TYP*)calloc(COLS, sizeof(TYP)); \
-        if (temp_ptr[row_num] == NULL) { \
-          while (row_num) { \
-            row_num--; \
-            free(temp_ptr[row_num]); \
-          } \
-          FREE_AND_NULL(temp_ptr); \
-          RET_ERR("Insufficient Memory", WHERE, EXIT_TYPE); \
-        } \
-      } \
-      PTR = temp_ptr ; \
-   }
-
-#define FREE_AND_NULL(PTR) \
-	if (PTR !=NULL)\
-	{\
-		free (PTR) ; \
-		PTR = NULL ; \
-	}
-
-#define PAGC_DESTROY_2D_ARRAY(PTR,TYP,ROWS) \
-	{ \
-		int row_num ; \
-		TYP *row_val ; \
-		for (row_num = 0;row_num < ROWS;row_num++)\
-		{\
-			if ((row_val = PTR[row_num]) != NULL) \
-			{\
-				FREE_AND_NULL(row_val);\
-			}\
-		}\
-		FREE_AND_NULL(PTR) ; \
-	}
-
-
-
-
-/* ================ FILE OPEN MACROS ==================== */
-
-/* -- changed so not to conflict with Windows def --*/
-#define PAGC_FILE_OPEN(HANDLE,FNAME,MODE,WHERE,RET) \
-   if ( ( HANDLE = fopen( FNAME , \
-                          MODE ) ) == NULL ) { \
-      RET_ERR1( "\nCan't open: %s\n" ,FNAME,WHERE,RET) ; \
-   }
-
-#define OPEN_ALLOCATED_NAME(ALLOC_NAME,EXT,HANDLE,NAME,MODE,DS_SYS,WHERE,RET) \
-   if ( ( ALLOC_NAME = ds_alloc_file_name(DS_SYS,NAME,EXT) ) == NULL ) { \
-      return RET ; \
-   } \
-   PAGC_FILE_OPEN(HANDLE,ALLOC_NAME,MODE,WHERE,RET)
-
-
-
-#define SPACE_APPEND_WITH_LEN( D, S , L ) \
-   char_append( " " , D , S , L )
-
-/* ================ SOUNDEX MACROS ==================== */
-
-#define MAKE_SOUNDEX_KEY(DEST,CNT,SW) \
-  BLANK_STRING(DEST); \
-  for ( CNT = 0 ; CNT < MAXPHRASE ; CNT++ ) { \
-     if ( SW[ CNT ][ 0 ] == SENTINEL ) break ; \
-     COMMA_APPEND_WITH_LEN( DEST , SW[ CNT ] , MAXSTRLEN ) ; \
-  }
-
-/* construct concatenated keys for the concat index */
-#define MAKE_CONCAT_KEY(TARGET,SOURCE_A,SOURCE_B) \
-   BLANK_STRING(TARGET) ; \
-   strcpy( TARGET , SOURCE_A ) ; \
-   COMMA_APPEND_WITH_LEN( TARGET , SOURCE_B , MAXSTRLEN )
-
-#define MAKE_CONCAT_SOUNDEX_KEY(SOURCE_A,SOURCE_B,DEST,HOLD,CNT,SW) \
-   soundex_street_words( SOURCE_A, SW) ; \
-   MAKE_SOUNDEX_KEY(DEST,CNT,SW) ; \
-   soundex_street_words( SOURCE_B, SW) ; \
-   MAKE_SOUNDEX_KEY(HOLD,CNT,SW) ; \
-   COMMA_APPEND_WITH_LEN(DEST,HOLD,MAXSTRLEN)
-
+   if (!path)
+      return NULL;
+   fp = fopen(path, mode);
+   if (!fp)
+      pagc_error(err_p, "\nCan't open: %s\n", path);
+   free(path);
+   return fp;
+}
+#endif
 
 #define RNF_SENTINEL '_'
-/* 2011-01-14 : interpret initial space in a field to indicate a blank field */
-#define IS_ALPHA_STR_SENTINEL(V) ( ( *V == SENTINEL ) || ( *V == RNF_SENTINEL ) || ( *V == SPACE ) )
+/* An initial space also marks a blank field. */
+#define IS_ALPHA_STR_SENTINEL(v) \
+   (*(v) == SENTINEL || *(v) == RNF_SENTINEL || *(v) == SPACE)
 
-/* --------------------------------------------------
-macros for converting and verifying pagc_client args
------------------------------------------------------*/
-
-#define HANDLE_CHECK 1014
-
-#define CONVERT_HANDLE( NATIVE_PTR , CLIENT_PTR ) \
-   if ( CLIENT_PTR == NULL ) return FALSE ; \
-   NATIVE_PTR = ( CLIENT_HANDLE * ) CLIENT_PTR ; \
-   if ( NATIVE_PTR -> handle_check != HANDLE_CHECK ) return 0
-
-#define CHECK_BOUNDS( ARRAY_SIZE , ARRAY_IDX ) \
-   if ( ( ARRAY_IDX > ARRAY_SIZE ) || (ARRAY_IDX < 1 ) ) { \
-      CLIENT_ERR( pagc_p -> global_record -> process_errors ) ; \
-      RET_ERR1( "No such entity such as %d" , \
-                ARRAY_IDX , \
-                pagc_p -> global_record -> process_errors , \
-                0 ) ; \
-   }
-
-#define CHECK_BOUNDS_ABSOLUTE( ARRAY_SIZE , ARRAY_IDX ) \
-   if ( ( ARRAY_IDX >= ARRAY_SIZE ) || (ARRAY_IDX < 0 ) ) { \
-      CLIENT_ERR( pagc_p -> global_record -> process_errors ) ; \
-      RET_ERR1( "No such entity such as %d" , \
-                ARRAY_IDX , \
-                pagc_p -> global_record -> process_errors , \
-                0 ) ; \
-   }
-
-
-#define UPDATE_SCHEMA_BOUNDS( PTR ) \
-   pagc_p -> schema_records[ pagc_p -> num_schemas ] = PTR ; \
-   pagc_p -> num_schemas++ ; \
-   return( pagc_p -> num_schemas )
-
-#define UPDATE_CONTEXT_BOUNDS( PTR ) \
-   pagc_p -> context_records[ pagc_p -> num_contexts ] = PTR ; \
-   pagc_p -> num_contexts++ ; \
-   return( pagc_p -> num_contexts )
-
-#define SCHEMA_INDEX_TO_POINTER( IDX , PTR ) \
-   PTR = pagc_p -> schema_records[ IDX - 1 ]
-
-#define CONTEXT_INDEX_TO_POINTER( IDX , PTR ) \
-   PTR = pagc_p -> context_records[ IDX - 1 ]
-
-#define LIMIT_BOUNDS( CNT, MAX ) \
-   if ( CNT == MAX ) { \
-      RET_ERR1( "%d exceeds maximum allowed" , \
-                CNT , \
-                pagc_p -> global_record -> process_errors , \
-                0 ) ; \
-   }
-
-
-
-
-/* ================== BETA READ MACROS ================ */
-
-#define READ_BETA_STRING(DEST,NUM) \
-   DEST = ds_attribute_read_string_field( ctx_p -> _beta_attribute_interface , row_num , att -> rs_fld_idx[ NUM ] ) ; \
-   if ( DEST == NULL ) return FALSE
-
-#define READ_BETA_INT(DEST,NUM) \
-   DEST = ds_attribute_read_integer_field( ctx_p -> _beta_attribute_interface , row_num , att -> rs_fld_idx[ NUM ] ) ; \
-   if ( DEST == ERR_FAIL ) return FALSE
-
-#define INT32_AS_BYTES( PTR_VAL ) \
-	* ( ( int32_t * ) ( PTR_VAL ) )
-
-#define INTEGER_AS_BYTES( PTR_VAL ) \
-	* ( ( int * ) ( PTR_VAL ) )
-
-#define DOUBLE_AS_BYTES( PTR_VAL ) \
-	*( ( double * ) ( PTR_VAL ) )
-
-
-/* ================= floating point comparison macros ======== */
 #define R_ERR .00001
-#define IS_DOUBLE_EQUAL( FX, FY ) ( ( fabs( FX - FY ) <= R_ERR )? TRUE : FALSE )
-#define IS_DOUBLE_NOT_EQUAL(FX,FY) ( ( fabs( FX - FY ) > R_ERR )? TRUE : FALSE )
-#define IS_DOUBLE_LESS(FX,FY) ( ( ( FX - FY ) < R_ERR )? TRUE : FALSE )
-#define IS_DOUBLE_GREATER(FX,FY) ( ( ( FX - FY ) > R_ERR )? TRUE : FALSE )
-#define IS_DOUBLE_LESS_OR_EQUAL(FX,FY) ( ( ( FX - FY ) <= R_ERR )? TRUE : FALSE )
-#define IS_DOUBLE_GREATER_OR_EQUAL(FX,FY) ( ( ( FX - FY ) >= R_ERR )? TRUE : FALSE )
+#define IS_DOUBLE_EQUAL(x, y) (fabs((x) - (y)) <= R_ERR)
+#define IS_DOUBLE_NOT_EQUAL(x, y) (fabs((x) - (y)) > R_ERR)
+#define IS_DOUBLE_LESS(x, y) ((x) - (y) < R_ERR)
+#define IS_DOUBLE_GREATER(x, y) ((x) - (y) > R_ERR)
+#define IS_DOUBLE_LESS_OR_EQUAL(x, y) ((x) - (y) <= R_ERR)
+#define IS_DOUBLE_GREATER_OR_EQUAL(x, y) ((x) - (y) >= R_ERR)
 
 #endif
