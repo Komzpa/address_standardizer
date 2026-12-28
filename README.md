@@ -69,6 +69,20 @@ createdb address_db
 psql -d address_db -c "CREATE EXTENSION address_standardizer"
 ```
 
+## Upgrading
+
+Databases that already have `address_standardizer` or
+`address_standardizer_data_us` installed from PostGIS (versions `2.2.0` through
+`3.6.x`) or standalone `3.7.0` can be upgraded in place:
+
+```sql
+ALTER EXTENSION address_standardizer UPDATE;
+ALTER EXTENSION address_standardizer_data_us UPDATE;
+```
+
+Custom entries added to `us_lex`, `us_gaz`, and `us_rules` (with
+`is_custom = true`) are preserved during the upgrade.
+
 ## Datasets
 
 The extension supports datasets for different countries:
