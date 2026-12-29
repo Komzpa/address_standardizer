@@ -848,8 +848,8 @@ standardize_address(PG_FUNCTION_ARGS)
 	{
 		postcode = build_postcode_component(parsed_macro);
 		DBG("calling std_standardize('%s', ... parsed macro)", micro);
-		stdaddr = std_standardize(
-		    std, micro, parsed_macro->city, parsed_macro->st, postcode, parsed_macro->cc, 0);
+		stdaddr =
+		    std_standardize(std, micro, parsed_macro->city, parsed_macro->st, postcode, parsed_macro->cc, 0);
 	}
 	else
 	{
@@ -923,8 +923,8 @@ standardize_address1(PG_FUNCTION_ARGS)
 		elog(ERROR, "standardize_address() failed to create the address standardizer object!");
 
 	DBG("calling std_standardize('%s', ...)", micro);
-	stdaddr = std_standardize(
-	    std, micro, parsed_address->city, parsed_address->st, postcode, parsed_address->cc, 0);
+	stdaddr =
+	    std_standardize(std, micro, parsed_address->city, parsed_address->st, postcode, parsed_address->cc, 0);
 
 	DBG("back from fetch_stdaddr");
 

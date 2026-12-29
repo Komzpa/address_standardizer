@@ -9,15 +9,20 @@ This file is part of PAGC.
 Copyright (c) 2009 Walter Bruce Sinclair
 Copyright (c) 2026 Darafei Praliaskouski <me@komzpa.net>
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 */
-
 
 #undef DEBUG
 
@@ -39,58 +44,58 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 #define GAZ_LEXICON
 
 /* local prototypes */
-static int close_stand_field(STAND_PARAM *) ;
-static int scan_string(STAND_PARAM *, char *) ;
-static char * scan_next(STAND_PARAM *, char *) ;
+static int close_stand_field(STAND_PARAM *);
+static int scan_string(STAND_PARAM *, char *);
+static char *scan_next(STAND_PARAM *, char *);
 
-static int character_length(const char *character)
+static int
+character_length(const char *character)
 {
 #ifndef PAGC_STANDALONE
-	return pg_mblen_unbounded(character) ;
+	return pg_mblen_unbounded(character);
 #else
-	mbstate_t state ;
-	size_t length ;
-	wchar_t wide_character ;
+	mbstate_t state;
+	size_t length;
+	wchar_t wide_character;
 
-	memset(&state, 0, sizeof(state)) ;
-	length = mbrtowc(&wide_character, character, MB_CUR_MAX, &state) ;
-	if ((length == (size_t) -1) || (length == (size_t) -2) || (length == 0))
+	memset(&state, 0, sizeof(state));
+	length = mbrtowc(&wide_character, character, MB_CUR_MAX, &state);
+	if ((length == (size_t)-1) || (length == (size_t)-2) || (length == 0))
 	{
-		return 1 ;
+		return 1;
 	}
-	return (int) length ;
+	return (int)length;
 #endif
 }
 
-static int is_alphabetic_character(const char *character)
+static int
+is_alphabetic_character(const char *character)
 {
-	unsigned char first_byte = (unsigned char) *character ;
+	unsigned char first_byte = (unsigned char)*character;
 
 	if (first_byte < 0x80)
 	{
-		return isalpha(first_byte) ;
+		return isalpha(first_byte);
 	}
 #ifndef PAGC_STANDALONE
 	if (GetDatabaseEncoding() == PG_LATIN1)
 	{
 		/* Keep the Portuguese subset used by the BR data independent of
 		 * LC_CTYPE in single-byte LATIN1 databases. */
-		return (first_byte == 0xAA) || (first_byte == 0xBA) ||
-		       ((first_byte >= 0xC0) && (first_byte <= 0xD6)) ||
+		return (first_byte == 0xAA) || (first_byte == 0xBA) || ((first_byte >= 0xC0) && (first_byte <= 0xD6)) ||
 		       ((first_byte >= 0xD8) && (first_byte <= 0xDE)) ||
-		       ((first_byte >= 0xE0) && (first_byte <= 0xF6)) ||
-		       ((first_byte >= 0xF8) && (first_byte <= 0xFE)) ;
+		       ((first_byte >= 0xE0) && (first_byte <= 0xF6)) || ((first_byte >= 0xF8) && (first_byte <= 0xFE));
 	}
 	if (GetDatabaseEncoding() == PG_UTF8)
 	{
-		int length = character_length(character) ;
-		pg_wchar codepoint ;
+		int length = character_length(character);
+		pg_wchar codepoint;
 
-		if (!pg_utf8_islegal((const unsigned char *) character, length))
+		if (!pg_utf8_islegal((const unsigned char *)character, length))
 		{
-			return FALSE ;
+			return FALSE;
 		}
-		codepoint = utf8_to_unicode((const unsigned char *) character) ;
+		codepoint = utf8_to_unicode((const unsigned char *)character);
 		/* PostgreSQL 14 has no locale-independent Unicode category API.
 		 * Recognize the Latin ranges used by the BR data before consulting
 		 * LC_CTYPE, so Portuguese input works even in a C-locale database. */
@@ -100,138 +105,135 @@ static int is_alphabetic_character(const char *character)
 		    ((codepoint >= 0x00E0) && (codepoint <= 0x00F6)) ||
 		    ((codepoint >= 0x00F8) && (codepoint <= 0x00FE)))
 		{
-			return TRUE ;
+			return TRUE;
 		}
 	}
 	/* PostgreSQL classifies a complete character in the database encoding and
 	 * locale for scripts not covered by the portable Latin fast path. */
-	return t_isalpha_unbounded(character) ;
+	return t_isalpha_unbounded(character);
 #else
 	{
-		mbstate_t state ;
-		size_t length ;
-		wchar_t wide_character ;
+		mbstate_t state;
+		size_t length;
+		wchar_t wide_character;
 
-		memset(&state, 0, sizeof(state)) ;
-		length = mbrtowc(&wide_character, character, MB_CUR_MAX, &state) ;
-		return (length != (size_t) -1) && (length != (size_t) -2) &&
-		       (length != 0) && iswalpha(wide_character) ;
+		memset(&state, 0, sizeof(state));
+		length = mbrtowc(&wide_character, character, MB_CUR_MAX, &state);
+		return (length != (size_t)-1) && (length != (size_t)-2) && (length != 0) && iswalpha(wide_character);
 	}
 #endif
 }
 
 /* Treat the Unicode right single quotation mark like the ASCII apostrophe
  * used by the lexicon (for example, Dias d’Ávila). */
-static int is_apostrophe(const char *character)
+static int
+is_apostrophe(const char *character)
 {
-	if ((unsigned char) character[0] == '\'' )
-		return TRUE ;
+	if ((unsigned char)character[0] == '\'')
+		return TRUE;
 #ifndef PAGC_STANDALONE
-	return GetDatabaseEncoding() == PG_UTF8 &&
-	       (unsigned char) character[0] == 0xE2 &&
-	       (unsigned char) character[1] == 0x80 &&
-	       (unsigned char) character[2] == 0x99 ;
+	return GetDatabaseEncoding() == PG_UTF8 && (unsigned char)character[0] == 0xE2 &&
+	       (unsigned char)character[1] == 0x80 && (unsigned char)character[2] == 0x99;
 #else
-	return FALSE ;
+	return FALSE;
 #endif
 }
 
-static int is_combining_mark(const char *character)
+static int
+is_combining_mark(const char *character)
 {
-	unsigned char first_byte = (unsigned char) *character ;
-	unsigned int codepoint ;
+	unsigned char first_byte = (unsigned char)*character;
+	unsigned int codepoint;
 
 	if (first_byte < 0x80)
 	{
-		return FALSE ;
+		return FALSE;
 	}
 #ifndef PAGC_STANDALONE
 	if (GetDatabaseEncoding() != PG_UTF8)
 	{
-		return FALSE ;
+		return FALSE;
 	}
 	{
-		int length = character_length(character) ;
+		int length = character_length(character);
 
-		if (!pg_utf8_islegal((const unsigned char *) character, length))
+		if (!pg_utf8_islegal((const unsigned char *)character, length))
 		{
-			return FALSE ;
+			return FALSE;
 		}
 	}
-	codepoint = utf8_to_unicode((const unsigned char *) character) ;
+	codepoint = utf8_to_unicode((const unsigned char *)character);
 #else
 	{
-		mbstate_t state ;
-		size_t length ;
-		wchar_t wide_character ;
+		mbstate_t state;
+		size_t length;
+		wchar_t wide_character;
 
-		memset(&state, 0, sizeof(state)) ;
-		length = mbrtowc(&wide_character, character, MB_CUR_MAX, &state) ;
-		if ((length == (size_t) -1) || (length == (size_t) -2) ||
-		    (length == 0))
+		memset(&state, 0, sizeof(state));
+		length = mbrtowc(&wide_character, character, MB_CUR_MAX, &state);
+		if ((length == (size_t)-1) || (length == (size_t)-2) || (length == 0))
 		{
-			return FALSE ;
+			return FALSE;
 		}
-		codepoint = (unsigned int) wide_character ;
+		codepoint = (unsigned int)wide_character;
 	}
 #endif
-	return ((codepoint >= 0x0300) && (codepoint <= 0x036F)) ||
-	       ((codepoint >= 0x1AB0) && (codepoint <= 0x1AFF)) ||
-	       ((codepoint >= 0x1DC0) && (codepoint <= 0x1DFF)) ||
-	       ((codepoint >= 0x20D0) && (codepoint <= 0x20FF)) ||
-	       ((codepoint >= 0xFE20) && (codepoint <= 0xFE2F)) ;
+	return ((codepoint >= 0x0300) && (codepoint <= 0x036F)) || ((codepoint >= 0x1AB0) && (codepoint <= 0x1AFF)) ||
+	       ((codepoint >= 0x1DC0) && (codepoint <= 0x1DFF)) || ((codepoint >= 0x20D0) && (codepoint <= 0x20FF)) ||
+	       ((codepoint >= 0xFE20) && (codepoint <= 0xFE2F));
 }
 
 #define NO_STANDARDIZATION_PREFIX "std_standardize_mm: No standardization of "
-#define MAX_STANDARDIZATION_ERROR_INPUT \
-	((int) (MAXSTRLEN - sizeof(NO_STANDARDIZATION_PREFIX) - 1))
+#define MAX_STANDARDIZATION_ERROR_INPUT ((int)(MAXSTRLEN - sizeof(NO_STANDARDIZATION_PREFIX) - 1))
 
 /* Scan input string into morphemes using client_start_state and evaluate it. */
-int standardize_field(STAND_PARAM *stand ,char *in_str , int client_start_state )
+int
+standardize_field(STAND_PARAM *stand, char *in_str, int client_start_state)
 {
 	/* Select address, POI, or (for MACRO) gazetteer lexicon based on start state. */
-	stand->lexicon = stand->address_lexicon ;
+	stand->lexicon = stand->address_lexicon;
 	if (client_start_state > EXTRA_STATE)
 	{
-		stand->lexicon = stand->poi_lexicon ;
+		stand->lexicon = stand->poi_lexicon;
 	}
 #ifdef GAZ_LEXICON
 	else
 	{
 		if (client_start_state == MACRO)
 		{
-		   stand->lexicon = stand->gaz_lexicon ;
+			stand->lexicon = stand->gaz_lexicon;
 		}
 	}
 #endif
-	stand->start_state = client_start_state ;
-	initialize_morphs(stand) ;
-	if (!scan_string(stand,in_str))
+	stand->start_state = client_start_state;
+	initialize_morphs(stand);
+	if (!scan_string(stand, in_str))
 	{
-		return FALSE ;
+		return FALSE;
 	}
-	return close_stand_field(stand) ;
+	return close_stand_field(stand);
 }
 
-static int scan_string(STAND_PARAM *stand ,char *in_str )
+static int
+scan_string(STAND_PARAM *stand, char *in_str)
 {
-	char *src = in_str ;
+	char *src = in_str;
 	while (TRUE)
 	{
-		char a = *src ;
+		char a = *src;
 		/* Process scanned tokens when input ends. */
 		if ((a == '\n') || (a == SENTINEL))
 		{
-			return process_input(stand) ;
+			return process_input(stand);
 		}
 		/* Gather sequences into tokens. */
-		src = scan_next(stand,src) ;
+		src = scan_next(stand, src);
 		if (src == NULL)
 		{
-			break ;
+			break;
 		}
 	}
-	return FALSE ;
+	return FALSE;
 }
 
 static char *
@@ -252,7 +254,7 @@ scan_span(STAND_PARAM *stand, char *start, char *end, DEFDEF token)
 		return scan_token_too_long(stand);
 	memcpy(buf, start, length);
 	buf[length] = SENTINEL;
-	return new_morph(stand, token, buf, (int) length) ? end : NULL;
+	return new_morph(stand, token, buf, (int)length) ? end : NULL;
 }
 
 static int
@@ -272,19 +274,19 @@ scan_is_ordinal(const char *number, const char *suffix)
 
 	switch (suffix[0])
 	{
-	case 's': case 'S':
-		return last_digit == '1' && !teen_ending &&
-		       (suffix[1] == 't' || suffix[1] == 'T');
-	case 'n': case 'N':
-		return last_digit == '2' && !teen_ending &&
-		       (suffix[1] == 'd' || suffix[1] == 'D');
-	case 'r': case 'R':
-		return last_digit == '3' && !teen_ending &&
-		       (suffix[1] == 'd' || suffix[1] == 'D');
-	case 't': case 'T':
+	case 's':
+	case 'S':
+		return last_digit == '1' && !teen_ending && (suffix[1] == 't' || suffix[1] == 'T');
+	case 'n':
+	case 'N':
+		return last_digit == '2' && !teen_ending && (suffix[1] == 'd' || suffix[1] == 'D');
+	case 'r':
+	case 'R':
+		return last_digit == '3' && !teen_ending && (suffix[1] == 'd' || suffix[1] == 'D');
+	case 't':
+	case 'T':
 		return (suffix[1] == 'h' || suffix[1] == 'H') &&
-		       (teen_ending ||
-		        (last_digit != '1' && last_digit != '2' && last_digit != '3'));
+		       (teen_ending || (last_digit != '1' && last_digit != '2' && last_digit != '3'));
 	default:
 		return FALSE;
 	}
@@ -300,7 +302,7 @@ scan_number(STAND_PARAM *stand, char *input)
 		if (end - input == MAXSTRLEN - 1)
 			return scan_token_too_long(stand);
 		end++;
-	} while (isdigit((unsigned char) *end));
+	} while (isdigit((unsigned char)*end));
 
 	if (*end == '/' && scan_is_fraction(end[-1], end[1]))
 		return scan_span(stand, input, end + 2, DFRACT);
@@ -318,8 +320,7 @@ scan_word(STAND_PARAM *stand, char *input)
 	int character_count = 0;
 	DEFDEF token;
 
-	while (is_alphabetic_character(src) ||
-	       is_combining_mark(src) || is_apostrophe(src))
+	while (is_alphabetic_character(src) || is_combining_mark(src) || is_apostrophe(src))
 	{
 		int apostrophe = is_apostrophe(src);
 		int combining_mark = is_combining_mark(src);
@@ -330,11 +331,13 @@ scan_word(STAND_PARAM *stand, char *input)
 			width = character_length(src);
 
 		/* Reserve space for the input bytes before normalizing an apostrophe. */
-		if (length + (size_t) width >= sizeof(buf))
+		if (length + (size_t)width >= sizeof(buf))
 			return scan_token_too_long(stand);
-		if (apostrophe) {
+		if (apostrophe)
+		{
 			buf[length++] = '\'';
-		} else
+		}
+		else
 		{
 			memcpy(buf + length, src, width);
 			length += width;
@@ -357,7 +360,7 @@ scan_word(STAND_PARAM *stand, char *input)
 		token = DWORDT;
 		break;
 	}
-	return new_morph(stand, token, buf, (int) length) ? src : NULL;
+	return new_morph(stand, token, buf, (int)length) ? src : NULL;
 }
 
 static char *
@@ -368,12 +371,12 @@ scan_next(STAND_PARAM *stand, char *input)
 
 	if (a == ',' || a == '\t' || a == ';')
 	{
-		char terminator[] = { a, SENTINEL };
+		char terminator[] = {a, SENTINEL};
 
 		set_term(stand, 1, terminator);
 		return input + 1;
 	}
-	if (isdigit((unsigned char) a))
+	if (isdigit((unsigned char)a))
 		return scan_number(stand, input);
 	if (a == '&')
 	{
@@ -401,7 +404,7 @@ scan_next(STAND_PARAM *stand, char *input)
 		return input;
 	}
 	/* Treat a non-ASCII separator as one complete character. */
-	if ((unsigned char) a >= 0x80)
+	if ((unsigned char)a >= 0x80)
 	{
 		input += character_length(input);
 		set_term(stand, 2, "");
@@ -412,134 +415,160 @@ scan_next(STAND_PARAM *stand, char *input)
 
 #ifdef BUILD_API
 
-STANDARDIZER *std_init(void)
+STANDARDIZER *
+std_init(void)
 {
-    STANDARDIZER *std;
+	STANDARDIZER *std;
 
-    std = (STANDARDIZER *) calloc(1,sizeof(STANDARDIZER)) ;
-    if ( std == NULL ) return NULL ;
+	std = (STANDARDIZER *)calloc(1, sizeof(STANDARDIZER));
+	if (std == NULL)
+		return NULL;
 
-    std -> pagc_p = (PAGC_GLOBAL *) calloc(1,sizeof(PAGC_GLOBAL)) ;
-    if ( std -> pagc_p == NULL ) {
-        free( std ) ;
-        return NULL ;
-    }
+	std->pagc_p = (PAGC_GLOBAL *)calloc(1, sizeof(PAGC_GLOBAL));
+	if (std->pagc_p == NULL)
+	{
+		free(std);
+		return NULL;
+	}
 
-    std -> pagc_p -> process_errors = init_errors(std -> pagc_p, NULL) ;
-    std -> err_p = std -> pagc_p -> process_errors ;
+	std->pagc_p->process_errors = init_errors(std->pagc_p, NULL);
+	std->err_p = std->pagc_p->process_errors;
 
-    return std;
+	return std;
 }
 
-
-int std_use_lex(STANDARDIZER *std, LEXICON *lex)
+int
+std_use_lex(STANDARDIZER *std, LEXICON *lex)
 {
-    std -> pagc_p -> addr_lexicon = lex -> hash_table ;
-    lex -> hash_table = NULL;
-    lex_free(lex);
-    if (!setup_default_defs(std -> pagc_p)) return FALSE ;
-    return install_def_block_table(std -> pagc_p -> addr_lexicon, std -> pagc_p -> process_errors) ;
+	std->pagc_p->addr_lexicon = lex->hash_table;
+	lex->hash_table = NULL;
+	lex_free(lex);
+	if (!setup_default_defs(std->pagc_p))
+		return FALSE;
+	return install_def_block_table(std->pagc_p->addr_lexicon, std->pagc_p->process_errors);
 }
 
-
-int std_use_gaz(STANDARDIZER *std, LEXICON *gaz)
+int
+std_use_gaz(STANDARDIZER *std, LEXICON *gaz)
 {
-    std -> pagc_p -> gaz_lexicon = gaz -> hash_table ;
-    gaz -> hash_table = NULL;
-    lex_free(gaz);
-    return 0;
+	std->pagc_p->gaz_lexicon = gaz->hash_table;
+	gaz->hash_table = NULL;
+	lex_free(gaz);
+	return 0;
 }
 
-
-int std_use_rules(STANDARDIZER *std, RULES *rules)
+int
+std_use_rules(STANDARDIZER *std, RULES *rules)
 {
-    if (!rules->ready) {
-        pagc_error(std->err_p, "std_use_rules: Rules have not been readied!");
-        return 1;
-    }
-    std -> pagc_p -> rules = rules -> r_p ;
-    rules -> r_p = NULL;
-    rules_free(rules);
-    return 0;
+	if (!rules->ready)
+	{
+		pagc_error(std->err_p, "std_use_rules: Rules have not been readied!");
+		return 1;
+	}
+	std->pagc_p->rules = rules->r_p;
+	rules->r_p = NULL;
+	rules_free(rules);
+	return 0;
 }
 
-int std_ready_standardizer(STANDARDIZER *std)
+int
+std_ready_standardizer(STANDARDIZER *std)
 {
-    std -> misc_stand =
-        init_stand_context(std -> pagc_p, std -> err_p, 1);
+	std->misc_stand = init_stand_context(std->pagc_p, std->err_p, 1);
 
-    if (std -> misc_stand == NULL)
-        return 1;
-    return 0;
+	if (std->misc_stand == NULL)
+		return 1;
+	return 0;
 }
 
-
-void std_free(STANDARDIZER *std)
+void
+std_free(STANDARDIZER *std)
 {
-    if ( std == NULL ) return;
-    DBG("Calling close_stand_process");
-    if ( std -> pagc_p != NULL ) {
-		close_stand_process( std -> pagc_p ) ;
-		if ( std -> pagc_p -> process_errors != NULL ) {
+	if (std == NULL)
+		return;
+	DBG("Calling close_stand_process");
+	if (std->pagc_p != NULL)
+	{
+		close_stand_process(std->pagc_p);
+		if (std->pagc_p->process_errors != NULL)
+		{
 			DBG("Calling close_errors");
-			close_errors( std -> pagc_p -> process_errors );
+			close_errors(std->pagc_p->process_errors);
 		}
 		free(std->pagc_p);
 	}
-    DBG("Calling close_stand_context");
-    close_stand_context( std -> misc_stand );
-    DBG("Calling free");
-    free( std );
+	DBG("Calling close_stand_context");
+	close_stand_context(std->misc_stand);
+	DBG("Calling free");
+	free(std);
 }
 
-
-void stdaddr_free(STDADDR *stdaddr)
+void
+stdaddr_free(STDADDR *stdaddr)
 {
-    if (!stdaddr) return;
-    if (stdaddr->building)   pfree(stdaddr->building);
-    if (stdaddr->house_num)  pfree(stdaddr->house_num);
-    if (stdaddr->predir)     pfree(stdaddr->predir);
-    if (stdaddr->qual)       pfree(stdaddr->qual);
-    if (stdaddr->pretype)    pfree(stdaddr->pretype);
-    if (stdaddr->name)       pfree(stdaddr->name);
-    if (stdaddr->suftype)    pfree(stdaddr->suftype);
-    if (stdaddr->sufdir)     pfree(stdaddr->sufdir);
-    if (stdaddr->ruralroute) pfree(stdaddr->ruralroute);
-    if (stdaddr->extra)      pfree(stdaddr->extra);
-    if (stdaddr->city)       pfree(stdaddr->city);
-    if (stdaddr->state)      pfree(stdaddr->state);
-    if (stdaddr->country)    pfree(stdaddr->country);
-    if (stdaddr->postcode)   pfree(stdaddr->postcode);
-    if (stdaddr->box)        pfree(stdaddr->box);
-    if (stdaddr->unit)       pfree(stdaddr->unit);
-    pfree(stdaddr);
+	if (!stdaddr)
+		return;
+	if (stdaddr->building)
+		pfree(stdaddr->building);
+	if (stdaddr->house_num)
+		pfree(stdaddr->house_num);
+	if (stdaddr->predir)
+		pfree(stdaddr->predir);
+	if (stdaddr->qual)
+		pfree(stdaddr->qual);
+	if (stdaddr->pretype)
+		pfree(stdaddr->pretype);
+	if (stdaddr->name)
+		pfree(stdaddr->name);
+	if (stdaddr->suftype)
+		pfree(stdaddr->suftype);
+	if (stdaddr->sufdir)
+		pfree(stdaddr->sufdir);
+	if (stdaddr->ruralroute)
+		pfree(stdaddr->ruralroute);
+	if (stdaddr->extra)
+		pfree(stdaddr->extra);
+	if (stdaddr->city)
+		pfree(stdaddr->city);
+	if (stdaddr->state)
+		pfree(stdaddr->state);
+	if (stdaddr->country)
+		pfree(stdaddr->country);
+	if (stdaddr->postcode)
+		pfree(stdaddr->postcode);
+	if (stdaddr->box)
+		pfree(stdaddr->box);
+	if (stdaddr->unit)
+		pfree(stdaddr->unit);
+	pfree(stdaddr);
 }
 
-static char *coalesce( char *a, char *b )
-{
-    return a?a:b;
-}
+static char *
+coalesce(char *a, char *b)
+{ return a ? a : b; }
 
-void print_stdaddr( STDADDR *result )
+void
+print_stdaddr(STDADDR *result)
 {
-    if (result) {
-        printf("  building: %s\n", coalesce(result -> building, ""));
-        printf(" house_num: %s\n", coalesce(result -> house_num, ""));
-        printf("    predir: %s\n", coalesce(result -> predir, ""));
-        printf("      qual: %s\n", coalesce(result -> qual, ""));
-        printf("   pretype: %s\n", coalesce(result -> pretype, ""));
-        printf("      name: %s\n", coalesce(result -> name, ""));
-        printf("   suftype: %s\n", coalesce(result -> suftype, ""));
-        printf("    sufdir: %s\n", coalesce(result -> sufdir, ""));
-        printf("ruralroute: %s\n", coalesce(result -> ruralroute, ""));
-        printf("     extra: %s\n", coalesce(result -> extra, ""));
-        printf("      city: %s\n", coalesce(result -> city, ""));
-        printf("     state: %s\n", coalesce(result -> state, ""));
-        printf("   country: %s\n", coalesce(result -> country, ""));
-        printf("  postcode: %s\n", coalesce(result -> postcode, ""));
-        printf("       box: %s\n", coalesce(result -> box, ""));
-        printf("      unit: %s\n", coalesce(result -> unit, ""));
-    }
+	if (result)
+	{
+		printf("  building: %s\n", coalesce(result->building, ""));
+		printf(" house_num: %s\n", coalesce(result->house_num, ""));
+		printf("    predir: %s\n", coalesce(result->predir, ""));
+		printf("      qual: %s\n", coalesce(result->qual, ""));
+		printf("   pretype: %s\n", coalesce(result->pretype, ""));
+		printf("      name: %s\n", coalesce(result->name, ""));
+		printf("   suftype: %s\n", coalesce(result->suftype, ""));
+		printf("    sufdir: %s\n", coalesce(result->sufdir, ""));
+		printf("ruralroute: %s\n", coalesce(result->ruralroute, ""));
+		printf("     extra: %s\n", coalesce(result->extra, ""));
+		printf("      city: %s\n", coalesce(result->city, ""));
+		printf("     state: %s\n", coalesce(result->state, ""));
+		printf("   country: %s\n", coalesce(result->country, ""));
+		printf("  postcode: %s\n", coalesce(result->postcode, ""));
+		printf("       box: %s\n", coalesce(result->box, ""));
+		printf("      unit: %s\n", coalesce(result->unit, ""));
+	}
 }
 
 /* Replace one STDADDR field with a caller-supplied structured component. */
@@ -565,8 +594,11 @@ replace_stdaddr_component(char **field, const char *value)
  * postcode/country pieces, restore those values onto the final STDADDR.
  */
 static void
-apply_component_values_to_stdaddr(
-    STDADDR *stdaddr, const char *city, const char *state, const char *postcode, const char *country)
+apply_component_values_to_stdaddr(STDADDR *stdaddr,
+				  const char *city,
+				  const char *state,
+				  const char *postcode,
+				  const char *country)
 {
 	if (!stdaddr)
 		return;
@@ -595,85 +627,91 @@ apply_component_values_to_stdaddr(
  * String-based standardization entry point. Callers provide the already split
  * micro and macro text that the analyzer consumes as MACRO then MICRO_M.
  */
-STDADDR *std_standardize_mm(STANDARDIZER *std, char *micro, char *macro, int options)
+STDADDR *
+std_standardize_mm(STANDARDIZER *std, char *micro, char *macro, int options)
 {
-    STAND_PARAM *stand_address;
-    STDADDR *stdaddr;
-    int err;
+	STAND_PARAM *stand_address;
+	STDADDR *stdaddr;
+	int err;
 
-    stand_address = std -> misc_stand ;
-    if (stand_address == NULL)
-        return NULL;
+	stand_address = std->misc_stand;
+	if (stand_address == NULL)
+		return NULL;
 
-    if (!micro || IS_BLANK(micro)) {
-        pagc_error(std->err_p, "std_standardize_mm: micro attribute to standardize!");
-        return NULL;
-    }
+	if (!micro || IS_BLANK(micro))
+	{
+		pagc_error(std->err_p, "std_standardize_mm: micro attribute to standardize!");
+		return NULL;
+	}
 
-    init_output_fields( stand_address, BOTH );
-    if (macro && macro[0] != '\0') {
-        err = standardize_field( stand_address, macro, MACRO );
-        if (!err) {
-            pagc_error(std->err_p, NO_STANDARDIZATION_PREFIX "%.*s!",
-                       MAX_STANDARDIZATION_ERROR_INPUT, macro);
-            return NULL;
-        }
+	init_output_fields(stand_address, BOTH);
+	if (macro && macro[0] != '\0')
+	{
+		err = standardize_field(stand_address, macro, MACRO);
+		if (!err)
+		{
+			pagc_error(
+			    std->err_p, NO_STANDARDIZATION_PREFIX "%.*s!", MAX_STANDARDIZATION_ERROR_INPUT, macro);
+			return NULL;
+		}
 
-        if ((unsigned) options & 1U) {
-            printf("After standardize_field for macro:\n");
-            output_raw_elements( stand_address , NULL ) ;
-            send_fields_to_stream(stand_address->standard_fields , NULL, 0, 0);
-        }
-    }
+		if ((unsigned)options & 1U)
+		{
+			printf("After standardize_field for macro:\n");
+			output_raw_elements(stand_address, NULL);
+			send_fields_to_stream(stand_address->standard_fields, NULL, 0, 0);
+		}
+	}
 
-    err = standardize_field( stand_address, micro, MICRO_M );
-    if (!err) {
-        pagc_error(std->err_p, NO_STANDARDIZATION_PREFIX "%.*s!",
-                   MAX_STANDARDIZATION_ERROR_INPUT, micro);
-        return NULL;
-    }
+	err = standardize_field(stand_address, micro, MICRO_M);
+	if (!err)
+	{
+		pagc_error(std->err_p, NO_STANDARDIZATION_PREFIX "%.*s!", MAX_STANDARDIZATION_ERROR_INPUT, micro);
+		return NULL;
+	}
 
-    if ((unsigned) options & 1U) {
-        printf("After standardize_field for micro:\n");
-        send_fields_to_stream(stand_address->standard_fields , NULL, 0, 0);
-    }
+	if ((unsigned)options & 1U)
+	{
+		printf("After standardize_field for micro:\n");
+		send_fields_to_stream(stand_address->standard_fields, NULL, 0, 0);
+	}
 
-    stdaddr = palloc0(sizeof(STDADDR));
+	stdaddr = palloc0(sizeof(STDADDR));
 
-    if (strlen(stand_address -> standard_fields[0]))
-        stdaddr->building   = pstrdup(stand_address -> standard_fields[0]);
-    if (strlen(stand_address -> standard_fields[1]))
-        stdaddr->house_num  = pstrdup(stand_address -> standard_fields[1]);
-    if (strlen(stand_address -> standard_fields[2]))
-        stdaddr->predir     = pstrdup(stand_address -> standard_fields[2]);
-    if (strlen(stand_address -> standard_fields[3]))
-        stdaddr->qual       = pstrdup(stand_address -> standard_fields[3]);
-    if (strlen(stand_address -> standard_fields[4]))
-        stdaddr->pretype    = pstrdup(stand_address -> standard_fields[4]);
-    if (strlen(stand_address -> standard_fields[5]))
-        stdaddr->name       = pstrdup(stand_address -> standard_fields[5]);
-    if (strlen(stand_address -> standard_fields[6]))
-        stdaddr->suftype    = pstrdup(stand_address -> standard_fields[6]);
-    if (strlen(stand_address -> standard_fields[7]))
-        stdaddr->sufdir     = pstrdup(stand_address -> standard_fields[7]);
-    if (strlen(stand_address -> standard_fields[8]))
-        stdaddr->ruralroute = pstrdup(stand_address -> standard_fields[8]);
-    if (strlen(stand_address -> standard_fields[9]))
-        stdaddr->extra      = pstrdup(stand_address -> standard_fields[9]);
-    if (strlen(stand_address -> standard_fields[10]))
-        stdaddr->city       = pstrdup(stand_address -> standard_fields[10]);
-    if (strlen(stand_address -> standard_fields[11]))
-        stdaddr->state      = pstrdup(stand_address -> standard_fields[11]);
-    if (strlen(stand_address -> standard_fields[12]))
-        stdaddr->country    = pstrdup(stand_address -> standard_fields[12]);
-    if (strlen(stand_address -> standard_fields[13]))
-        stdaddr->postcode   = pstrdup(stand_address -> standard_fields[13]);
-    if (strlen(stand_address -> standard_fields[14]))
-        stdaddr->box        = pstrdup(stand_address -> standard_fields[14]);
-    if (strlen(stand_address -> standard_fields[15]))
-        stdaddr->unit       = pstrdup(stand_address -> standard_fields[15]);
+	if (strlen(stand_address->standard_fields[0]))
+		stdaddr->building = pstrdup(stand_address->standard_fields[0]);
+	if (strlen(stand_address->standard_fields[1]))
+		stdaddr->house_num = pstrdup(stand_address->standard_fields[1]);
+	if (strlen(stand_address->standard_fields[2]))
+		stdaddr->predir = pstrdup(stand_address->standard_fields[2]);
+	if (strlen(stand_address->standard_fields[3]))
+		stdaddr->qual = pstrdup(stand_address->standard_fields[3]);
+	if (strlen(stand_address->standard_fields[4]))
+		stdaddr->pretype = pstrdup(stand_address->standard_fields[4]);
+	if (strlen(stand_address->standard_fields[5]))
+		stdaddr->name = pstrdup(stand_address->standard_fields[5]);
+	if (strlen(stand_address->standard_fields[6]))
+		stdaddr->suftype = pstrdup(stand_address->standard_fields[6]);
+	if (strlen(stand_address->standard_fields[7]))
+		stdaddr->sufdir = pstrdup(stand_address->standard_fields[7]);
+	if (strlen(stand_address->standard_fields[8]))
+		stdaddr->ruralroute = pstrdup(stand_address->standard_fields[8]);
+	if (strlen(stand_address->standard_fields[9]))
+		stdaddr->extra = pstrdup(stand_address->standard_fields[9]);
+	if (strlen(stand_address->standard_fields[10]))
+		stdaddr->city = pstrdup(stand_address->standard_fields[10]);
+	if (strlen(stand_address->standard_fields[11]))
+		stdaddr->state = pstrdup(stand_address->standard_fields[11]);
+	if (strlen(stand_address->standard_fields[12]))
+		stdaddr->country = pstrdup(stand_address->standard_fields[12]);
+	if (strlen(stand_address->standard_fields[13]))
+		stdaddr->postcode = pstrdup(stand_address->standard_fields[13]);
+	if (strlen(stand_address->standard_fields[14]))
+		stdaddr->box = pstrdup(stand_address->standard_fields[14]);
+	if (strlen(stand_address->standard_fields[15]))
+		stdaddr->unit = pstrdup(stand_address->standard_fields[15]);
 
-    return stdaddr;
+	return stdaddr;
 }
 
 /*
@@ -735,64 +773,71 @@ std_standardize(STANDARDIZER *std,
 #else
 
 /* Initialize process-level rules, lexicons, default tokenizer definitions, and def blockers. */
-int init_stand_process(PAGC_GLOBAL *pagc_global ,const char *rule_name, const char *lexicon_name , const char *gazetteer_name , const char *featword_name)
+int
+init_stand_process(PAGC_GLOBAL *pagc_global,
+		   const char *rule_name,
+		   const char *lexicon_name,
+		   const char *gazetteer_name,
+		   const char *featword_name)
 {
-	pagc_global->rules = create_rules(rule_name,pagc_global) ;
+	pagc_global->rules = create_rules(rule_name, pagc_global);
 	if (pagc_global->rules == NULL)
 	{
-		return FALSE ;
+		return FALSE;
 	}
-	pagc_global->addr_lexicon = create_lexicon(pagc_global ,lexicon_name , gazetteer_name) ;
+	pagc_global->addr_lexicon = create_lexicon(pagc_global, lexicon_name, gazetteer_name);
 	if (pagc_global->addr_lexicon == NULL)
 	{
-		return FALSE ;
+		return FALSE;
 	}
-	pagc_global->poi_lexicon = create_lexicon(pagc_global ,featword_name ,NULL) ;
+	pagc_global->poi_lexicon = create_lexicon(pagc_global, featword_name, NULL);
 	if (pagc_global->poi_lexicon == NULL)
 	{
-		return FALSE ;
+		return FALSE;
 	}
 #ifdef GAZ_LEXICON
 	/* Separate gazetteer lexicon used when start_state is MACRO. */
-	pagc_global->gaz_lexicon = create_lexicon(pagc_global,gazetteer_name,NULL) ;
+	pagc_global->gaz_lexicon = create_lexicon(pagc_global, gazetteer_name, NULL);
 	if (pagc_global->gaz_lexicon == NULL)
 	{
-		return FALSE ;
+		return FALSE;
 	}
 #endif
 	if (!setup_default_defs(pagc_global))
 	{
-		return FALSE ;
+		return FALSE;
 	}
-	return install_def_block_table(pagc_global->addr_lexicon ,pagc_global->process_errors) ;
+	return install_def_block_table(pagc_global->addr_lexicon, pagc_global->process_errors);
 }
 
 #endif
 
 /* Release process-level default definitions, rules, and lexicons. */
-void close_stand_process(PAGC_GLOBAL * pagc_global)
+void
+close_stand_process(PAGC_GLOBAL *pagc_global)
 {
 	if (pagc_global == NULL)
 	{
-		return ;
+		return;
 	}
-    DBG("remove_default_defs(__pagc_global__)");
-	remove_default_defs(pagc_global) ;
-    DBG("destroy_rules(__pagc_global__->rules) ;");
-	destroy_rules(pagc_global->rules) ;
-    DBG("destroy_lexicon(__pagc_global__->addr_lexicon)");
-	destroy_lexicon(pagc_global->addr_lexicon) ;
-    DBG("destroy_lexicon(__pagc_global__->poi_lexicon)");
-	destroy_lexicon(pagc_global->poi_lexicon) ;
+	DBG("remove_default_defs(__pagc_global__)");
+	remove_default_defs(pagc_global);
+	DBG("destroy_rules(__pagc_global__->rules) ;");
+	destroy_rules(pagc_global->rules);
+	DBG("destroy_lexicon(__pagc_global__->addr_lexicon)");
+	destroy_lexicon(pagc_global->addr_lexicon);
+	DBG("destroy_lexicon(__pagc_global__->poi_lexicon)");
+	destroy_lexicon(pagc_global->poi_lexicon);
 #ifdef GAZ_LEXICON
-    DBG("destroy_lexicon(__pagc_global__->gaz_lexicon)");
-	destroy_lexicon(pagc_global->gaz_lexicon) ;
+	DBG("destroy_lexicon(__pagc_global__->gaz_lexicon)");
+	destroy_lexicon(pagc_global->gaz_lexicon);
 #endif
 }
 
 /* Allocate and initialize per-context standardizer state (errors belongs to the
  * dataset context). Returns NULL on allocation failure. */
-STAND_PARAM *init_stand_context(PAGC_GLOBAL *global, ERR_PARAM *errors, int exhaustive_flag)
+STAND_PARAM *
+init_stand_context(PAGC_GLOBAL *global, ERR_PARAM *errors, int exhaustive_flag)
 {
 	STAND_PARAM *stand = pagc_calloc(1, sizeof(*stand), errors);
 
@@ -820,9 +865,9 @@ STAND_PARAM *init_stand_context(PAGC_GLOBAL *global, ERR_PARAM *errors, int exha
 	return stand;
 }
 
-
 /* Release per-context STAND_PARAM state and segment buffers. */
-void close_stand_context(STAND_PARAM *stand)
+void
+close_stand_context(STAND_PARAM *stand)
 {
 	if (stand == NULL)
 		return;
@@ -832,12 +877,13 @@ void close_stand_context(STAND_PARAM *stand)
 }
 
 /* Evaluate the scanned input and populate output fields; returns FALSE on error. */
-static int close_stand_field(STAND_PARAM *stand)
+static int
+close_stand_field(STAND_PARAM *stand)
 {
 	if (evaluator(stand))
 	{
-		stuff_fields(stand) ;
-		return TRUE ;
+		stuff_fields(stand);
+		return TRUE;
 	}
 	pagc_error(stand->errors, "_Close_Stand_Field_: Address failed to standardize");
 	return FALSE;

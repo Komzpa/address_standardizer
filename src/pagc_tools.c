@@ -8,15 +8,20 @@ This file is part of PAGC.
 
 Copyright (c) 2010 Walter Bruce Sinclair
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 */
-
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -41,469 +46,459 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 #endif
 
 #ifdef MSYS_POSIX
-static void conform_directory_separator( char * ) ;
+static void conform_directory_separator(char *);
 #endif
 
-
-static const char *OutSymbNames[] = {
-"BLDNG",
-"HOUSE",
-"PREDIR",
-"QUALIF",
-"PRETYP",
-"STREET",
-"SUFTYP",
-"SUFDIR",
-"RR",
-"UNKNWN",
-"CITY",
-"PROV",
-"NATION",
-"POSTAL",
-"BOXH",
-"BOXT",
-"UNITH",
-"UNITT"
-} ;
+static const char *OutSymbNames[] = {"BLDNG",
+				     "HOUSE",
+				     "PREDIR",
+				     "QUALIF",
+				     "PRETYP",
+				     "STREET",
+				     "SUFTYP",
+				     "SUFDIR",
+				     "RR",
+				     "UNKNWN",
+				     "CITY",
+				     "PROV",
+				     "NATION",
+				     "POSTAL",
+				     "BOXH",
+				     "BOXT",
+				     "UNITH",
+				     "UNITT"};
 
 static const char *InSymbNames[] = {
-   "NUMBER",
-   "WORD",
-   "TYPE",
-   "QUALIF",
-   "PRETYP",
-   "STREET",
-   "ROAD",
-   "STOPWORD",
-   "RR",
-   "DASH",
-   "CITY",
-   "PROV",
-   "NATION",
-   "AMPERS",
-   "BOXH",
-   "ORD",
-   "UNITH",
-   "UNITT",
-   "SINGLE",
-   "BUILDH",
-   "MILE",
-   "DOUBLE",
-   "DIRECT",
-   "MIXED",
-   "BUILDT",
-   "FRACT",
-   "PCT",
-   "PCH",
-   "QUINT",
-   "QUAD",
-} ;
+    "NUMBER", "WORD",   "TYPE",   "QUALIF", "PRETYP", "STREET", "ROAD",  "STOPWORD", "RR",     "DASH",
+    "CITY",   "PROV",   "NATION", "AMPERS", "BOXH",   "ORD",    "UNITH", "UNITT",    "SINGLE", "BUILDH",
+    "MILE",   "DOUBLE", "DIRECT", "MIXED",  "BUILDT", "FRACT",  "PCT",   "PCH",      "QUINT",  "QUAD",
+};
 
 /* Fold ISO-8859-1 accented letters to ASCII base letters and append a newline. */
-void convert_latin_one ( char *inp ) {
-   unsigned char *str ;
+void
+convert_latin_one(char *inp)
+{
+	unsigned char *str;
 
-   for ( str = ( unsigned char * ) inp ;
-         *str != SENTINEL ;
-         str++ ) {
-      unsigned char ch ;
-      ch = *str ;
-      /* Clear bit 5 so upper and lower case share one mapping. */
-      if ( ch & 0x80u ) {
-         ch &= 0xDFu ;
-         /* Reduce letters with diacritical marks to unmarked base letters. */
-         if ( ch >= 0xC0 &&
-              ch <= 0xC6 )
-            ch = 'A' ;
-         else if ( ch == 0xc7 )
-            ch = 'C' ;
-         else if ( ch >= 0xc8 && ch <= 0xcb )
-            ch = 'E' ;
-         else if ( ch >= 0xcc && ch <= 0xcf )
-            ch = 'I' ;
-         else if ( ch == 0xd0 )
-            ch = 'D' ;
-         else if ( ch == 0xd1 )
-            ch = 'N' ;
-         else if ( ch >= 0xd2 && ch <= 0xd6 )
-            ch = 'O' ;
-         else if ( ch >= 0xd9 && ch <= 0xdc )
-            ch = 'U' ;
-         else if ( ch >= 0xdd && ch < 0xdf )
-            ch = 'Y' ;
-         else
-            /* Strip the high bit for unmapped bytes. */
-            ch &= 0x7fu ;
-      }
-      *str = ch ;
-   }
+	for (str = (unsigned char *)inp; *str != SENTINEL; str++)
+	{
+		unsigned char ch;
+		ch = *str;
+		/* Clear bit 5 so upper and lower case share one mapping. */
+		if (ch & 0x80u)
+		{
+			ch &= 0xDFu;
+			/* Reduce letters with diacritical marks to unmarked base letters. */
+			if (ch >= 0xC0 && ch <= 0xC6)
+				ch = 'A';
+			else if (ch == 0xc7)
+				ch = 'C';
+			else if (ch >= 0xc8 && ch <= 0xcb)
+				ch = 'E';
+			else if (ch >= 0xcc && ch <= 0xcf)
+				ch = 'I';
+			else if (ch == 0xd0)
+				ch = 'D';
+			else if (ch == 0xd1)
+				ch = 'N';
+			else if (ch >= 0xd2 && ch <= 0xd6)
+				ch = 'O';
+			else if (ch >= 0xd9 && ch <= 0xdc)
+				ch = 'U';
+			else if (ch >= 0xdd && ch < 0xdf)
+				ch = 'Y';
+			else
+				/* Strip the high bit for unmapped bytes. */
+				ch &= 0x7fu;
+		}
+		*str = ch;
+	}
 
-   /* Append a trailing newline expected by the lexical scanner. */
-   *str++ = '\n' ;
-   *str = SENTINEL ;
+	/* Append a trailing newline expected by the lexical scanner. */
+	*str++ = '\n';
+	*str = SENTINEL;
 }
 
-void char_append( const char *div ,
-                  char *dest ,
-                  const char *src ,
-                  int max_wid ) {
-   if ( *src == SENTINEL )
-      return ;
-   /* skip the delimiter if dest is empty */
-   if ( *dest == SENTINEL ) {
-      append_string_to_max( dest ,
-                            src ,
-                            max_wid ) ;
-      return ;
-   }
-   append_string_to_max( dest , div , max_wid ) ;
-   append_string_to_max( dest , src , max_wid ) ;
+void
+char_append(const char *div, char *dest, const char *src, int max_wid)
+{
+	if (*src == SENTINEL)
+		return;
+	/* skip the delimiter if dest is empty */
+	if (*dest == SENTINEL)
+	{
+		append_string_to_max(dest, src, max_wid);
+		return;
+	}
+	append_string_to_max(dest, div, max_wid);
+	append_string_to_max(dest, src, max_wid);
 }
 
-const char *out_symb_name( int i ) {
-   return OutSymbNames[ i ] ;
-}
+const char *
+out_symb_name(int i)
+{ return OutSymbNames[i]; }
 
-const char *in_symb_name( int i ) {
-   return InSymbNames[ i ] ;
-}
+const char *
+in_symb_name(int i)
+{ return InSymbNames[i]; }
 
-int out_symb_value( const char *src ) {
-   int i ;
+int
+out_symb_value(const char *src)
+{
+	int i;
 
-   /* linear search */
-   for ( i = 0 ;
-         i < MAXOUTSYM ;
-         i++ ) {
-      if ( strcmp( src ,
-                   OutSymbNames[ i ] ) == 0 )
-         return i ;
-   }
-   return FAIL ;
+	/* linear search */
+	for (i = 0; i < MAXOUTSYM; i++)
+	{
+		if (strcmp(src, OutSymbNames[i]) == 0)
+			return i;
+	}
+	return FAIL;
 }
 
 /* Strip trailing CR/LF from one line read from fp; returns FALSE at EOF. */
-int get_input_line( char *buf ,
-                    FILE *fp ) {
-   size_t i ;
+int
+get_input_line(char *buf, FILE *fp)
+{
+	size_t i;
 
-   BLANK_STRING(buf) ;
-   if ( fgets( buf , MAXSTRLEN , fp ) == NULL )
-      return FALSE ;
-   for ( i = strlen( buf ) ;
-         i > 0 ;
-         i-- ) {
-      if ( strchr( "\n\r",
-                   buf[ i - 1 ] ) ) {
-         buf[ i - 1 ] = SENTINEL ;
-      } else {
-         break ;
-      }
-   }
-   return TRUE ;
+	BLANK_STRING(buf);
+	if (fgets(buf, MAXSTRLEN, fp) == NULL)
+		return FALSE;
+	for (i = strlen(buf); i > 0; i--)
+	{
+		if (strchr("\n\r", buf[i - 1]))
+		{
+			buf[i - 1] = SENTINEL;
+		}
+		else
+		{
+			break;
+		}
+	}
+	return TRUE;
 }
 
-
 /* Split input_path_name into directory prefix (output_head) and file name (output_tail). */
-void parse_file_name( const char *input_path_name ,
-                      char global_path_separator ,
-                      char *output_tail ,
-                      char *output_head ) {
-	const char *end_ptr ;
-	const char *src ;
-	char *dest ;
-   /* find the file name part first */
-   /* move to end of the pathname */
-	for ( end_ptr = input_path_name ; *end_ptr != SENTINEL ; end_ptr++ ) ;
+void
+parse_file_name(const char *input_path_name, char global_path_separator, char *output_tail, char *output_head)
+{
+	const char *end_ptr;
+	const char *src;
+	char *dest;
+	/* find the file name part first */
+	/* move to end of the pathname */
+	for (end_ptr = input_path_name; *end_ptr != SENTINEL; end_ptr++)
+		;
 	/* find the last directory delimiter */
-	while ( ( end_ptr > input_path_name ) && NOT_PATH_DELIMITOR(*end_ptr) ) {
-		end_ptr -- ;
+	while ((end_ptr > input_path_name) && NOT_PATH_DELIMITOR(*end_ptr))
+	{
+		end_ptr--;
 	}
 	/* end_ptr is either the last delimiter or the start of input_path_name;
 	 * when it is a delimiter, skip past it for the file name and omit it from the path. */
 	/* copy from beg to endptr to output path */
-	dest = output_head ;
-	src = input_path_name ;
+	dest = output_head;
+	src = input_path_name;
 	/* if end_ptr points to a path delimiter, copy everything up but not
 	including it into the output_head (if output_head isn't NULL) */
-	if ( IS_PATH_DELIMITOR( *end_ptr ) ) {
-		while ( src < end_ptr ) {
-			if ( dest != NULL ) {
-				*dest++ = *src ;
+	if (IS_PATH_DELIMITOR(*end_ptr))
+	{
+		while (src < end_ptr)
+		{
+			if (dest != NULL)
+			{
+				*dest++ = *src;
 			}
-			src++ ;
+			src++;
 		}
-		src++ ;
+		src++;
 	}
 	/* copy from endptr to end to output file name */
-	if ( dest != NULL ) {
-		BLANK_STRING(dest) ;
+	if (dest != NULL)
+	{
+		BLANK_STRING(dest);
 	}
 	/* copy everything after the delimiter up to the sentinel
 	into the output_tail */
-	dest = output_tail ;
-	if ( dest != NULL ) {
-		while ( TRUE ) {
-			char ch = *src++ ;
+	dest = output_tail;
+	if (dest != NULL)
+	{
+		while (TRUE)
+		{
+			char ch = *src++;
 
-			*dest++ = ch ;
-			if ( ch == SENTINEL ) {
-				break ;
+			*dest++ = ch;
+			if (ch == SENTINEL)
+			{
+				break;
 			}
 		}
 	}
 }
 
-
 /* Join input_head and input_tail with global_path_separator into output_path_name. */
-void combine_path_file( char global_path_separator ,
-                        char *input_head ,
-                        char *input_tail ,
-                        char *output_path_name ) {
-   char combine_buf[ 2 ] ;
+void
+combine_path_file(char global_path_separator, char *input_head, char *input_tail, char *output_path_name)
+{
+	char combine_buf[2];
 
-   combine_buf[ 0 ] = global_path_separator ;
-   combine_buf[ 1 ] = SENTINEL ;
+	combine_buf[0] = global_path_separator;
+	combine_buf[1] = SENTINEL;
 
-   if ( ( input_head != NULL ) &&
-        ( input_head[ 0 ] != SENTINEL ) ) {
-      append_string_to_max( output_path_name ,
-                            input_head ,
-                            PATHNAME_LEN ) ;
+	if ((input_head != NULL) && (input_head[0] != SENTINEL))
+	{
+		append_string_to_max(output_path_name, input_head, PATHNAME_LEN);
 
-      char_append( combine_buf ,
-                   output_path_name ,
-                   input_tail ,
-                   PATHNAME_LEN ) ;
-      return ;
-   }
-   append_string_to_max( output_path_name ,
-                         input_tail ,
-                         PATHNAME_LEN ) ;
+		char_append(combine_buf, output_path_name, input_tail, PATHNAME_LEN);
+		return;
+	}
+	append_string_to_max(output_path_name, input_tail, PATHNAME_LEN);
 }
 
-
-void upper_case( char *d ,
-                 const char *s ) {
-   /* make an uppercase copy in d of string in s */
+void
+upper_case(char *d, const char *s)
+{
+	/* make an uppercase copy in d of string in s */
 #ifdef PAGC_STANDALONE
-   for ( ;
-         *s != SENTINEL ;
-         s++ ) {
-      unsigned char ch = (unsigned char) *s ;
+	for (; *s != SENTINEL; s++)
+	{
+		unsigned char ch = (unsigned char)*s;
 
-      *d++ = islower( ch ) ? (char) toupper( ch ) : *s ;
-   }
-   BLANK_STRING(d) ;
+		*d++ = islower(ch) ? (char)toupper(ch) : *s;
+	}
+	BLANK_STRING(d);
 #else
-   if (GetDatabaseEncoding() == PG_UTF8) {
-      char *end = d + MAXSTRLEN - 1 ;
-      pg_wchar *wide = palloc((strlen(s) + 1) * sizeof(pg_wchar)) ;
-      pg_wchar *normalized ;
-      char *nfc ;
-      int wide_length ;
-      int normalized_length ;
-      int nfc_length ;
-      Size nfc_capacity ;
+	if (GetDatabaseEncoding() == PG_UTF8)
+	{
+		char *end = d + MAXSTRLEN - 1;
+		pg_wchar *wide = palloc((strlen(s) + 1) * sizeof(pg_wchar));
+		pg_wchar *normalized;
+		char *nfc;
+		int wide_length;
+		int normalized_length;
+		int nfc_length;
+		Size nfc_capacity;
 
-      /* The BR generator uses Python's locale-independent upper().  Keep the
-       * corresponding ASCII and Portuguese Latin-1 mappings independent of
-       * the database LC_CTYPE so UTF-8 data also works in C-locale databases. */
-      wide_length = pg_mb2wchar(s, wide) ;
-      wide[wide_length] = 0 ;
-      normalized = unicode_normalize(UNICODE_NFC, wide) ;
-      for (normalized_length = 0 ; normalized[normalized_length] != 0 ;
-           normalized_length++)
-         ;
-      nfc_capacity = ((Size) normalized_length * MAX_MULTIBYTE_CHAR_LEN) + 1 ;
-      nfc = palloc(nfc_capacity) ;
-      nfc_length = pg_wchar2mb_with_len(normalized, nfc, normalized_length) ;
-      nfc[nfc_length] = SENTINEL ;
-      if (nfc_length >= MAXSTRLEN) {
-         ereport(ERROR,
-                 (errmsg("normalized token exceeds maximum length"))) ;
-      }
-      s = nfc ;
-      while ((*s != SENTINEL) && (d < end)) {
-         unsigned char first = (unsigned char) s[0] ;
+		/* The BR generator uses Python's locale-independent upper().  Keep the
+		 * corresponding ASCII and Portuguese Latin-1 mappings independent of
+		 * the database LC_CTYPE so UTF-8 data also works in C-locale databases. */
+		wide_length = pg_mb2wchar(s, wide);
+		wide[wide_length] = 0;
+		normalized = unicode_normalize(UNICODE_NFC, wide);
+		for (normalized_length = 0; normalized[normalized_length] != 0; normalized_length++)
+			;
+		nfc_capacity = ((Size)normalized_length * MAX_MULTIBYTE_CHAR_LEN) + 1;
+		nfc = palloc(nfc_capacity);
+		nfc_length = pg_wchar2mb_with_len(normalized, nfc, normalized_length);
+		nfc[nfc_length] = SENTINEL;
+		if (nfc_length >= MAXSTRLEN)
+		{
+			ereport(ERROR, (errmsg("normalized token exceeds maximum length")));
+		}
+		s = nfc;
+		while ((*s != SENTINEL) && (d < end))
+		{
+			unsigned char first = (unsigned char)s[0];
 
-         if ((first >= 'a') && (first <= 'z')) {
-            *d++ = (char) (first - ('a' - 'A')) ;
-            s++ ;
-         }
-         else if ((first == 0xC3) && (s[1] != SENTINEL) &&
-                  ((((unsigned char) s[1] >= 0xA0) &&
-                    ((unsigned char) s[1] <= 0xB6) &&
-                    ((unsigned char) s[1] != 0xB7)) ||
-                   (((unsigned char) s[1] >= 0xB8) &&
-                    ((unsigned char) s[1] <= 0xBE)))) {
-            if (d + 1 >= end) {
-               break ;
-            }
-            *d++ = (char) 0xC3 ;
-            *d++ = (char) ((unsigned char) s[1] - 0x20) ;
-            s += 2 ;
-         }
-         else {
-            int character_length = pg_mblen_unbounded(s) ;
+			if ((first >= 'a') && (first <= 'z'))
+			{
+				*d++ = (char)(first - ('a' - 'A'));
+				s++;
+			}
+			else if ((first == 0xC3) && (s[1] != SENTINEL) &&
+				 ((((unsigned char)s[1] >= 0xA0) && ((unsigned char)s[1] <= 0xB6) &&
+				   ((unsigned char)s[1] != 0xB7)) ||
+				  (((unsigned char)s[1] >= 0xB8) && ((unsigned char)s[1] <= 0xBE))))
+			{
+				if (d + 1 >= end)
+				{
+					break;
+				}
+				*d++ = (char)0xC3;
+				*d++ = (char)((unsigned char)s[1] - 0x20);
+				s += 2;
+			}
+			else
+			{
+				int character_length = pg_mblen_unbounded(s);
 
-            if (d + character_length > end) {
-               break ;
-            }
-            memcpy(d, s, character_length) ;
-            d += character_length ;
-            s += character_length ;
-         }
-      }
-      BLANK_STRING(d) ;
-      pfree(nfc) ;
-      pfree(normalized) ;
-      pfree(wide) ;
-   }
-   else if (GetDatabaseEncoding() == PG_LATIN1) {
-      char *end = d + MAXSTRLEN - 1 ;
+				if (d + character_length > end)
+				{
+					break;
+				}
+				memcpy(d, s, character_length);
+				d += character_length;
+				s += character_length;
+			}
+		}
+		BLANK_STRING(d);
+		pfree(nfc);
+		pfree(normalized);
+		pfree(wide);
+	}
+	else if (GetDatabaseEncoding() == PG_LATIN1)
+	{
+		char *end = d + MAXSTRLEN - 1;
 
-      while ((*s != SENTINEL) && (d < end)) {
-         unsigned char byte = (unsigned char) *s++ ;
+		while ((*s != SENTINEL) && (d < end))
+		{
+			unsigned char byte = (unsigned char)*s++;
 
-         if ((byte >= 'a') && (byte <= 'z')) {
-            byte -= 'a' - 'A' ;
-         }
-         else if ((((byte >= 0xE0) && (byte <= 0xF6)) && (byte != 0xF7)) ||
-                  ((byte >= 0xF8) && (byte <= 0xFE))) {
-            byte -= 0x20 ;
-         }
-         *d++ = (char) byte ;
-      }
-      BLANK_STRING(d) ;
-   }
-   else {
-      char *upper;
+			if ((byte >= 'a') && (byte <= 'z'))
+			{
+				byte -= 'a' - 'A';
+			}
+			else if ((((byte >= 0xE0) && (byte <= 0xF6)) && (byte != 0xF7)) ||
+				 ((byte >= 0xF8) && (byte <= 0xFE)))
+			{
+				byte -= 0x20;
+			}
+			*d++ = (char)byte;
+		}
+		BLANK_STRING(d);
+	}
+	else
+	{
+		char *upper;
 
-      upper = str_toupper(s, strlen(s), DEFAULT_COLLATION_OID);
-      if (strlen(upper) >= MAXSTRLEN) {
-         ereport(ERROR,
-                 (errmsg("uppercased token exceeds maximum length"))) ;
-      }
-      strlcpy(d, upper, MAXSTRLEN);
-      pfree(upper);
-   }
+		upper = str_toupper(s, strlen(s), DEFAULT_COLLATION_OID);
+		if (strlen(upper) >= MAXSTRLEN)
+		{
+			ereport(ERROR, (errmsg("uppercased token exceeds maximum length")));
+		}
+		strlcpy(d, upper, MAXSTRLEN);
+		pfree(upper);
+	}
 #endif
 }
 
 /* Compare two strings after upper-casing them with upper_case(). */
-int upper_case_compare( char *str1 , char* str2 ) {
-	char upper_buf1[ MAXSTRLEN ] ;
-	char upper_buf2[ MAXSTRLEN ] ;
-	upper_case( upper_buf1 , str1 ) ;
-	upper_case( upper_buf2 , str2 ) ;
-	return strcmp( upper_buf1 , upper_buf2 ) ;
+int
+upper_case_compare(char *str1, char *str2)
+{
+	char upper_buf1[MAXSTRLEN];
+	char upper_buf2[MAXSTRLEN];
+	upper_case(upper_buf1, str1);
+	upper_case(upper_buf2, str2);
+	return strcmp(upper_buf1, upper_buf2);
 }
 
-void fast_reverse_endian( char *location_to_reverse , int bytes_to_reverse ) {
-	char *start_byte_ptr ;
-	char *end_byte_ptr ;
+void
+fast_reverse_endian(char *location_to_reverse, int bytes_to_reverse)
+{
+	char *start_byte_ptr;
+	char *end_byte_ptr;
 
-	for ( start_byte_ptr = location_to_reverse , end_byte_ptr = location_to_reverse + bytes_to_reverse - 1 ; start_byte_ptr < end_byte_ptr ; start_byte_ptr++ , end_byte_ptr-- ) {
-		char a  = *start_byte_ptr ;
-		*start_byte_ptr = *end_byte_ptr ;
-		*end_byte_ptr = a ;
+	for (start_byte_ptr = location_to_reverse, end_byte_ptr = location_to_reverse + bytes_to_reverse - 1;
+	     start_byte_ptr < end_byte_ptr;
+	     start_byte_ptr++, end_byte_ptr--)
+	{
+		char a = *start_byte_ptr;
+		*start_byte_ptr = *end_byte_ptr;
+		*end_byte_ptr = a;
 	}
 }
 
-void append_string_to_max( char *dest_buf_start ,
-                           const char *src_str_start ,
-                           int buf_size ) {
+void
+append_string_to_max(char *dest_buf_start, const char *src_str_start, int buf_size)
+{
 
-   char a ;
-   char *d_ptr ;
-   const char *s_ptr ;
-   char *buf_end ;
+	char a;
+	char *d_ptr;
+	const char *s_ptr;
+	char *buf_end;
 
-   buf_end = dest_buf_start + buf_size - 1 ;
+	buf_end = dest_buf_start + buf_size - 1;
 
-   /* move to the end without reading beyond a full destination */
-   d_ptr = dest_buf_start ;
-   while (d_ptr < buf_end && *d_ptr != SENTINEL)
-      d_ptr++;
+	/* move to the end without reading beyond a full destination */
+	d_ptr = dest_buf_start;
+	while (d_ptr < buf_end && *d_ptr != SENTINEL)
+		d_ptr++;
 
-   if ( d_ptr >= buf_end ) {
+	if (d_ptr >= buf_end)
+	{
 #ifndef BUILD_API
 #ifndef NO_STDERR_OUTPUT
-      fprintf( stderr , "format_strncat: fatal buffer overflow of %s\n" , dest_buf_start ) ;
-      fprintf( stderr , "No room for %s\n" , src_str_start ) ;
+		fprintf(stderr, "format_strncat: fatal buffer overflow of %s\n", dest_buf_start);
+		fprintf(stderr, "No room for %s\n", src_str_start);
 #endif
-      exit( 1 ) ;
+		exit(1);
 #else
-      /* Keep PostgreSQL callers alive and terminate at the last valid byte. */
-      *buf_end = SENTINEL ;
-      return ;
+		/* Keep PostgreSQL callers alive and terminate at the last valid byte. */
+		*buf_end = SENTINEL;
+		return;
 #endif
-   }
-   s_ptr = src_str_start ;
-   while ( ( ( a = *s_ptr++ ) != SENTINEL ) &&
-           ( d_ptr != buf_end ) ) {
-      *d_ptr++ = a ;
-   }
-   *d_ptr = SENTINEL ;
+	}
+	s_ptr = src_str_start;
+	while (((a = *s_ptr++) != SENTINEL) && (d_ptr != buf_end))
+	{
+		*d_ptr++ = a;
+	}
+	*d_ptr = SENTINEL;
 }
 
-
-
 /* Determine the current working directory and path separator. */
-int establish_directory( char * c_w_d ,
-                         char * p_s ) {
-   char *c_w_d_ptr ;
+int
+establish_directory(char *c_w_d, char *p_s)
+{
+	char *c_w_d_ptr;
 
-   if (!c_w_d || !p_s)
-      return FALSE;
+	if (!c_w_d || !p_s)
+		return FALSE;
 
-   c_w_d_ptr = getcwd( c_w_d ,
-                       ( PATHNAME_LEN - 1 ) ) ;
-   if ( c_w_d_ptr  == NULL ) {
-      return FALSE ;
-   }
+	c_w_d_ptr = getcwd(c_w_d, (PATHNAME_LEN - 1));
+	if (c_w_d_ptr == NULL)
+	{
+		return FALSE;
+	}
 
-   *p_s = FORE_SLASH ;
+	*p_s = FORE_SLASH;
 
 #ifdef MSYS_POSIX
 
-   /* Transform cwd's non-POSIX directory separators to conform. */
+	/* Transform cwd's non-POSIX directory separators to conform. */
 
-   conform_directory_separator( c_w_d ) ;
+	conform_directory_separator(c_w_d);
 
 #endif
 
-   if ( isalpha( c_w_d[ 0 ] ) ) {
+	if (isalpha(c_w_d[0]))
+	{
 
-      /* Drive letter, colon, directory separator. */
+		/* Drive letter, colon, directory separator. */
 
-      if ( IS_COLON( c_w_d[ 1 ] ) ) {
-         *p_s = c_w_d[ 2 ] ;
-         if ( ( *p_s != FORE_SLASH ) &&
-              ( *p_s != BACK_SLASH ) ) {
-            return FALSE ;
-         }
-      } else {
-         return FALSE ;
-      }
-   }
-   return TRUE ;
+		if (IS_COLON(c_w_d[1]))
+		{
+			*p_s = c_w_d[2];
+			if ((*p_s != FORE_SLASH) && (*p_s != BACK_SLASH))
+			{
+				return FALSE;
+			}
+		}
+		else
+		{
+			return FALSE;
+		}
+	}
+	return TRUE;
 }
 
 #ifdef MSYS_POSIX
 /* Transform non-POSIX directory separators to POSIX form (MSYS_POSIX only). */
-static void conform_directory_separator( char * path_name ) {
-   size_t i ;
-   size_t pn_len ;
+static void
+conform_directory_separator(char *path_name)
+{
+	size_t i;
+	size_t pn_len;
 
-   pn_len = strlen( path_name ) ;
-   for ( i = 0 ;
-         i < pn_len ;
-         i++ ) {
-      if ( path_name[ i ] == BACK_SLASH ) {
-         path_name[ i ] = FORE_SLASH ;
-      }
-   }
+	pn_len = strlen(path_name);
+	for (i = 0; i < pn_len; i++)
+	{
+		if (path_name[i] == BACK_SLASH)
+		{
+			path_name[i] = FORE_SLASH;
+		}
+	}
 }
 #endif
