@@ -17,7 +17,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 */
 
-/* For pagc-0.4.0 : last revised 2010-11-25 */
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -100,10 +99,7 @@ static const char *InSymbNames[] = {
    "QUAD",
 } ;
 
-/* ------------------------------------------------------------
-   ISO 8859 character set may pop up in some files. After 1998
-   TigerLine will use them.
-------------------------------------------------------------- */
+/* Fold ISO-8859-1 accented letters to ASCII base letters and append a newline. */
 void convert_latin_one ( char *inp ) {
    unsigned char *str ;
 
@@ -112,16 +108,10 @@ void convert_latin_one ( char *inp ) {
          str++ ) {
       unsigned char ch ;
       ch = *str ;
-      /* -------------------------------------------
-         if bit 7 is set, reset bit 5 so both upper
-         and lower case can be done together
-      --------------------------------------------- */
+      /* Clear bit 5 so upper and lower case share one mapping. */
       if ( ch & 0x80u ) {
          ch &= 0xDFu ;
-         /* -----------------------------------------
-            reduce letters with diacritical marks to
-            their unmarked base letters
-         ------------------------------------------ */
+         /* Reduce letters with diacritical marks to unmarked base letters. */
          if ( ch >= 0xC0 &&
               ch <= 0xC6 )
             ch = 'A' ;
@@ -142,20 +132,13 @@ void convert_latin_one ( char *inp ) {
          else if ( ch >= 0xdd && ch < 0xdf )
             ch = 'Y' ;
          else
-            /* -------------------------------
-               just clear the top bit so it
-               won't gum up the edit distance
-               machinery
-            -------------------------------- */
+            /* Strip the high bit for unmapped bytes. */
             ch &= 0x7fu ;
       }
       *str = ch ;
    }
 
-   /* ----------------------------------------------
-   while we're at it, add a newline to the end
-      because the lexical scanner likes it like that
-   ----------------------------------------------- */
+   /* Append a trailing newline expected by the lexical scanner. */
    *str++ = '\n' ;
    *str = SENTINEL ;
 }
@@ -199,10 +182,7 @@ int out_symb_value( const char *src ) {
    return FAIL ;
 }
 
-/*-------------------------------------------
-util.c (get_input_line)
-called by initial.c (restore_build_state)
---------------------------------------------*/
+/* Strip trailing CR/LF from one line read from fp; returns FALSE at EOF. */
 int get_input_line( char *buf ,
                     FILE *fp ) {
    size_t i ;
@@ -224,12 +204,7 @@ int get_input_line( char *buf ,
 }
 
 
-/*-------------------------------------------------------
-pagc_tools.c (parse_file_name)
-called by open_aux_file, main.c (main)
-copies the file name to the output_tail and the path to
-the output_head
---------------------------------------------------------*/
+/* Split input_path_name into directory prefix (output_head) and file name (output_tail). */
 void parse_file_name( const char *input_path_name ,
                       char global_path_separator ,
                       char *output_tail ,
@@ -244,11 +219,8 @@ void parse_file_name( const char *input_path_name ,
 	while ( ( end_ptr > input_path_name ) && NOT_PATH_DELIMITOR(*end_ptr) ) {
 		end_ptr -- ;
 	}
-	/* ---------------------------------------------------------------
-	either end_ptr has the last delimiter or it is at string start.
-		If the first case, we need to increment to get the filename and
-		need to copy everything up to and including for the path.
-	-----------------------------------------------------------------*/
+	/* end_ptr is either the last delimiter or the start of input_path_name;
+	 * when it is a delimiter, skip past it for the file name and omit it from the path. */
 	/* -- copy from beg to endptr to output path -- */
 	dest = output_head ;
 	src = input_path_name ;
@@ -283,11 +255,7 @@ void parse_file_name( const char *input_path_name ,
 }
 
 
-/*--------------------------------------------------
-pagc_tools.c (combine_path_file)
-called by util.c (open_aux_file)
-calls char_append
---------------------------------------------------*/
+/* Join input_head and input_tail with global_path_separator into output_path_name. */
 void combine_path_file( char global_path_separator ,
                         char *input_head ,
                         char *input_tail ,
@@ -423,7 +391,7 @@ void upper_case( char *d ,
 #endif
 }
 
-/* 2010-10-22 : new routine */
+/* Compare two strings after upper-casing them with upper_case(). */
 int upper_case_compare( char *str1 , char* str2 ) {
 	char upper_buf1[ MAXSTRLEN ] ;
 	char upper_buf2[ MAXSTRLEN ] ;
@@ -432,7 +400,6 @@ int upper_case_compare( char *str1 , char* str2 ) {
 	return strcmp( upper_buf1 , upper_buf2 ) ;
 }
 
-/* 2010-10-30 : moved here for use in ds */
 void fast_reverse_endian( char *location_to_reverse , int bytes_to_reverse ) {
 	char *start_byte_ptr ;
 	char *end_byte_ptr ;
@@ -444,9 +411,6 @@ void fast_reverse_endian( char *location_to_reverse , int bytes_to_reverse ) {
 	}
 }
 
-/*=================================================================
-pagc_tools.c (append_string_to_max ) = format.c (format_ncat)
-=================================================================*/
 void append_string_to_max( char *dest_buf_start ,
                            const char *src_str_start ,
                            int buf_size ) {
@@ -486,10 +450,7 @@ void append_string_to_max( char *dest_buf_start ,
 
 
 
-/* ========================================================
-pagc_tools.c (establish_directory)
-Determine the current working directory and path_separator
-========================================================= */
+/* Determine the current working directory and path separator. */
 int establish_directory( char * c_w_d ,
                          char * p_s ) {
    char *c_w_d_ptr ;
@@ -507,7 +468,7 @@ int establish_directory( char * c_w_d ,
 
 #ifdef MSYS_POSIX
 
-   /* ..... transform cwd's non-POSIX directory separators to conform  ..... */
+   /* Transform cwd's non-POSIX directory separators to conform. */
 
    conform_directory_separator( c_w_d ) ;
 
@@ -515,7 +476,7 @@ int establish_directory( char * c_w_d ,
 
    if ( isalpha( c_w_d[ 0 ] ) ) {
 
-      /* ..... drive letter, colon, dir_sep ..... */
+      /* Drive letter, colon, directory separator. */
 
       if ( IS_COLON( c_w_d[ 1 ] ) ) {
          *p_s = c_w_d[ 2 ] ;
@@ -531,13 +492,7 @@ int establish_directory( char * c_w_d ,
 }
 
 #ifdef MSYS_POSIX
-/*------------------------------------------------------------------
-pagc_tools.c (conform_directory_separator)
--- called only if compiled with MSYS_POSIX defined .....
--- transform non-POSIX directory separators to conform with POSIX --
-called by init_global
-string.h (strlen)
--------------------------------------------------------------------*/
+/* Transform non-POSIX directory separators to POSIX form (MSYS_POSIX only). */
 static void conform_directory_separator( char * path_name ) {
    size_t i ;
    size_t pn_len ;
@@ -551,5 +506,4 @@ static void conform_directory_separator( char * path_name ) {
       }
    }
 }
-/* ..... END OF IFDEF MSYS_POSIX ..... */
 #endif

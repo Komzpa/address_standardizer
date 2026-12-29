@@ -18,7 +18,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 */
 
-/* For pagc-0.4.0 : last revised 2010-11-25 */
 
 #ifndef PGC_T_H
 #define PGC_T_H
@@ -31,8 +30,8 @@ const char *in_symb_name( int ) ;
 int out_symb_value( const char * ) ;
 int get_input_line( char * , FILE * ) ;
 void combine_path_file( char , char * , char * , char * ) ;
-int upper_case_compare( char * , char* ) ; /* 2010-10-22 */
-void fast_reverse_endian( char * , int ) ; /* 2010-10-30 */
+int upper_case_compare( char * , char* ) ;
+void fast_reverse_endian( char * , int ) ;
 void upper_case( char * , const char * ) ;
 void parse_file_name( const char * , char , char * , char * ) ;
 int establish_directory( char * , char * ) ;

@@ -1,6 +1,5 @@
 /* analyze.c
 
-
 This file contains the routines for finding the rules that
 best fit the input address and assigns each element of the
 input to the appropriate output field. The process is
@@ -8,8 +7,6 @@ essentially one of pattern-matching. The Aho-Corasick algorithm
 is used to match rules that map input symbols found by the tokenizer
 to output symbols. In the general case a clause tree is built left to
 right, matching rules of a particular class, depending on the state.
-
-Prototype 7H08 (This file was written by Walter Sinclair).
 
 Copyright (c) 2009 Walter Bruce Sinclair
 
@@ -21,9 +18,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 
 */
 
-/* For pagc-0.3.0 : last revised 2010-11-18 */
-
-//#define OCCUPANCY_DEBUG
 #define USE_FORCE_MACRO
 
 #include <stdlib.h>
@@ -110,15 +104,14 @@ static void force_macro_clause( STAND_PARAM * ) ;
 static int non_geocode_address( STAND_PARAM * ) ;
 static int evaluate_micro_l(STAND_PARAM *) ;
 
-/* -- Guide to the transition table:
+/* Transition table guide:
          MACRO_C MICRO_C ARC_C   CIVIC_C EXTRA_C
 MICRO_B  FAIL    FAIL    EXIT    FAIL    FAIL
-MICRO_M  FAIL    EXIT    PREFIX  FAIL    MICR0_M
+MICRO_M  FAIL    EXIT    PREFIX  FAIL    MICRO_M
 MACRO    EXIT    FAIL    FAIL    FAIL    FAIL
 PREFIX   FAIL    FAIL    FAIL    EXIT    FAIL
 EXIT     FAIL    FAIL    FAIL    FAIL    EXIT
-
--- */
+*/
 
 static int tran_table[MAX_CL][MAX_CL] = {
    { FAIL, FAIL, EXIT, FAIL, FAIL } ,
@@ -157,13 +150,7 @@ static const char *rule_type_names[] =
 #endif
 
 
-/* ====================================================================
-analyze.c (install_def_block_table)
-process level initialization - called by standard.l (init_stand_process)
-calls lexicon.c (find_entry)
-returns FALSE if error encountered.
-string.h (strcmp)
-=======================================================================*/
+/* Process-level initialization for def_block_table; returns FALSE on error. */
 int install_def_block_table( ENTRY **hash_table, ERR_PARAM *err_p )
 {
 	int i ;
@@ -195,12 +182,6 @@ int install_def_block_table( ENTRY **hash_table, ERR_PARAM *err_p )
 	return TRUE ;
 }
 
-/* ====================================================================
-analyze.c (create_segments)
-context level initialization -- must come after the lexicon
-      is read - called by init_stand_context
-Null on error.
-=======================================================================*/
 static int populate_segments(STZ_PARAM *info, ERR_PARAM *err)
 {
 	int i;
@@ -218,6 +199,8 @@ static int populate_segments(STZ_PARAM *info, ERR_PARAM *err)
 	return info->segs != NULL;
 }
 
+/* Context-level initialization; must run after the lexicon is loaded.
+ * Returns NULL on error. */
 STZ_PARAM *create_segments(ERR_PARAM *err)
 {
 	STZ_PARAM *info = pagc_calloc(1, sizeof(*info), err);
@@ -232,11 +215,7 @@ STZ_PARAM *create_segments(ERR_PARAM *err)
 	return info;
 }
 
-/* ====================================================================
-analyze.c (destroy_segments)
-context level cleanup
-- called by (standard.l) close_stand_context
-=======================================================================*/
+/* Context-level cleanup. */
 void destroy_segments(STZ_PARAM *info)
 {
 	if (!info)
@@ -246,12 +225,8 @@ void destroy_segments(STZ_PARAM *info)
 	free(info);
 }
 
-/* ====================================================================
-analyze.c (get_stz_downgrade)
-2008-03-13 : lower grade standardizations should not produce the same
-matching score as higher grade. This can be critical when a lower grade
-standardization produces a perfect match on the wrong reference record
-=======================================================================*/
+/* Lower-grade standardizations must score below higher-grade ones so a
+ * forced match cannot tie a proper match on the wrong reference record. */
 double get_stz_downgrade( STAND_PARAM *stand , int request_stz )
 {
 	double numerator ;
@@ -274,26 +249,9 @@ double get_stz_downgrade( STAND_PARAM *stand , int request_stz )
 	return ( numerator / denominator ) ;
 }
 
-/* ====================================================================
-analyze.c (get_next_stz)
-called by analyze.c (evaluator) , build.c (Build)
-  build.c (transform_rows) match.c (match_records),
-calls analyze.c (check_def_block, delete_duplicate_stz)
-export.c (init_output_fields, stuff_fields)
-<remarks>
-      return FALSE if the requested stz is not there - this allows
-      termination to a request loop when there are fewer than the maximum
-      number on the list and also reports, on request of 0, that none were
-      found. If the request_stz is the same as the last one done (since
-      evaluator last initialized the last_stz_output variable) we just
-      return rather than redo the same work. When matching we need
-      to know the correct standardization for positioning the point along
-      the arc
-      2008-04-06 : This function needs to return to the 0 stz when selecting
-      the best standardization for the build. To indicate that an override
-      is required, we'll take FAIL as a proxy for 0.
-</remarks>
-=======================================================================*/
+/* Return FALSE when the requested standardization does not exist (terminating
+ * iteration and reporting none found for slot 0) or already matches
+ * last_stz_output. FAIL acts as an override to re-emit slot 0. */
 int get_next_stz( STAND_PARAM *stand , int request_stz_in )
 {
 	int i ;
@@ -319,11 +277,8 @@ int get_next_stz( STAND_PARAM *stand , int request_stz_in )
 		{
 			return FALSE ;
 		}
-		/* -----------------------------------------------------------------------
-			<remarks> A clause tree analysis may produce identical output to a MICRO_C by
-			combining an ARC_C and CIVIC_C pair. We want only the first one in any
-			situation where we ask for lower scoring candidates </remarks>
-		------------------------------------------------------------------------ */
+		/* A clause tree can produce identical output to a MICRO_C by combining
+		 * an ARC_C and CIVIC_C pair; keep only the first occurrence. */
 		if ( request_stz > FIRST_STZ )
 		{
 			while (delete_duplicate_stz(stz_info, request_stz) && stz_info->stz_list_size > request_stz) ;
@@ -360,11 +315,6 @@ int get_next_stz( STAND_PARAM *stand , int request_stz_in )
 	return TRUE ;
 }
 
-/* ====================================================================
-analyze.c (check_def_block)
-called by analyze.c (get_next_stz)
-calls analyze.c (delete_stz)
-=======================================================================*/
 static int check_def_block( STAND_PARAM *stand , int request_stz )
 {
 	int i ;
@@ -388,10 +338,6 @@ static int check_def_block( STAND_PARAM *stand , int request_stz )
 	return FALSE ;
 }
 
-/* ====================================================================
-analyze.c (delete_stz)
-called by analyze.c (check_def_block), analyze.c (delete_duplicate_stz)
-=======================================================================*/
 static void delete_stz( STZ_PARAM *stz_info , int request_stz )
 {
 	int i ;
@@ -431,11 +377,6 @@ static void delete_stz( STZ_PARAM *stz_info , int request_stz )
 	stz_list[n] = stz_ptr ;
 }
 
-/* ====================================================================
-analyze.c (delete_duplicate_stz)
-calls analyze.c (delete_stz)
-called by analyze.c (get_next_stz)
-=======================================================================*/
 static int delete_duplicate_stz(STZ_PARAM *stz_info, int request_stz)
 {
 	/* ---------------------------------------------------------------------
@@ -471,13 +412,7 @@ static int delete_duplicate_stz(STZ_PARAM *stz_info, int request_stz)
 	return FALSE ;
 }
 
-/* ====================================================================
-analyze.c (evaluate_micro_l)
-called by evaluator
-2009-08-09 : special routine for MICRO_L state : landmark words
-<revision date='2012-07-22'> Keep track of start_state </revision>
-=======================================================================*/
-
+/* Dedicated evaluation routine for landmark words (MICRO_L). */
 static int evaluate_micro_l( STAND_PARAM *stand )
 {
 	int i ;
@@ -489,7 +424,7 @@ static int evaluate_micro_l( STAND_PARAM *stand )
 	int *num_defs = stand->def_cnt ;
 	LEXEME *lexemes = stand->lex_vector ;
 	int n = bounded_lex_count(stand) ;
-	/* 2009-08-15 : use lexicon types */
+	/* Map landmark start state to expected lexicon token type. */
 	switch ( stand->start_state )
 	{
 	case FEAT_L :
@@ -522,7 +457,7 @@ static int evaluate_micro_l( STAND_PARAM *stand )
 				return FALSE ;
 			stand->comp_lex_sym[i][j] = def->Type ;
 			stand->def_array[i][j] = def ;
-			/* 2009-08-30 : filter out non-default non-desired */
+			/* Accept only the desired lexicon type or protected default definitions. */
 			def_marked[i][j] = def->Type == desired_type || def->Protect ;
 		}
 		num_defs[i] = j ;
@@ -544,7 +479,7 @@ static int evaluate_micro_l( STAND_PARAM *stand )
 				break ;
 			}
 		}
-		/* 2009-10-16 : accept other types */
+		/* Accept fallback types with a LOW score instead of discarding them. */
 		seg_score = (marked ? EXCELLENT : LOW) ;
 		default_seg_val(sym_sel, n, stand->stz_info->segs, FALSE, output_field, seg_score) ;
 		force_deposit(stand, ( n - 1)) ;
@@ -553,17 +488,6 @@ static int evaluate_micro_l( STAND_PARAM *stand )
 }
 
 
-/* ====================================================================
-analyze.c (evaluator)
-called by standard.l (close_stand_field)
-calls analyze.c (first_composition) , analyze.c (shallow_clause_scan) ,
-  analyze.c (scan_clause_tree) , analyze.c (select_next_composition) ,
-  analyze.c(force_arc_clause) , analyze.c (force_macro_clause) ,
-  analyze.c(non_geocode_address) , analyze.c (get_next_stz)
-analyze.c (prepare_target_pattern)
-<revision date='2006-11-02'> add STAND_PARAM arg and change calls </revision>
-<revision date='2012-07-22'> Keep track of start_state </revision>
-=======================================================================*/
 int evaluator(STAND_PARAM *stand)
 {
 
@@ -584,7 +508,7 @@ int evaluator(STAND_PARAM *stand)
 	if (stand->LexNum < FIRST_LEX_POS || stand->LexNum > MAXLEX)
 		return FALSE ;
 
-	/*-- <revision date='2009-08-09'> Special evaluation for landmarks </revision> --*/
+	/* Use landmark evaluation for states above EXTRA_STATE. */
 	if (state > EXTRA_STATE)
 	{
 		return evaluate_micro_l(stand) ;
@@ -618,7 +542,7 @@ int evaluator(STAND_PARAM *stand)
 				shallow_clause_scan(stand, ARC_C, target_len) ;
                break ;
             case EXTRA_STATE :
-				/* -- 2008-04-19 : scan for occupancy only -- */
+				/* Scan for occupancy only. */
 				shallow_clause_scan(stand, EXTRA_C, target_len) ;
 				break ;
 			default :
@@ -665,15 +589,8 @@ int evaluator(STAND_PARAM *stand)
 }
 
 
-/* ====================================================================
-<summary>
-<function name='analyze.c (first_composition)'/>
-<called-by> <functionref='analyze.c (evaluator)'/>
-<remarks> Called by Evaluator to initialize best_output and sym_sel -
-	also sets up lex_sym, save_defs and num_defs from the
-    definitions in the LexVector  </remarks>
-</summary>
-=======================================================================*/
+/* Initialize best_output and cur_sym_sel, and populate comp_lex_sym, def_array,
+ * and def_cnt from the definitions in lex_vector. */
 static int first_composition( STAND_PARAM *stand )
 {
 	int i ;
@@ -682,14 +599,13 @@ static int first_composition( STAND_PARAM *stand )
 	int *num_defs = stand->def_cnt ;
 	LEXEME *lexemes = stand->lex_vector ;
 	int n = stand->LexNum ;
-	/*-- <remarks> Read the symbols from the definitions into the lex_sym array </remarks> --*/
+	/* Read definition symbols into comp_lex_sym. */
 	for (i = FIRST_LEX_POS; i < n; i++)
 	{
 		int j ;
 		DEF *def ;
-		sym_sel[i] = 0 ; /* -- start at 0 for each Lexeme -- */
-		/*-- <remarks> Walk the def chain, counting the symbs and putting them
-			into the array </remarks> --*/
+		sym_sel[i] = 0 ;
+		/* Walk the def chain, counting and storing each symbol. */
 		for (j = 0, def = lexemes[i].DefList; def != NULL; def = def->Next, j++)
 		{
 			if (j >= MAXDEF)
@@ -702,12 +618,6 @@ static int first_composition( STAND_PARAM *stand )
 	return TRUE ;
 }
 
-/* ============================================================
-analyze.c (prepare_target_pattern)
-called by analyze.c (evaluator)
-calls analyze.c (need_compression) gamma.c (refresh_transducer)
-2006-10-31 : add STAND_PARAM parameter and change calls
-==============================================================*/
 static int prepare_target_pattern(STAND_PARAM *stand)
 {
 	int lex_pos;
@@ -750,11 +660,6 @@ static int prepare_target_pattern(STAND_PARAM *stand)
 	return target_pos ; /* -- return cardinal number of target symbols -- */
 }
 
-/* ============================================================
-analyze.c (no_break)
-called by analyze.c (do_left_combine)
--- moved from tokenize.c to analyze.c
-==============================================================*/
 static int no_break( STAND_PARAM *stand , int n )
 {
 	int k = stand->lex_vector[n].EndMorph ;
@@ -765,10 +670,6 @@ static int no_break( STAND_PARAM *stand , int n )
 }
 
 
-/* ============================================================
-analyze.c (do_left_combine)
-calls analyze.c (no_break) called by analyze.c (need_compression)
-==============================================================*/
 static int do_left_combine( STAND_PARAM *stand , int lex_pos , int target_pos )
 {
 	/*-- A LEFT_COMPRESS left compresses only if a LEFT_COMPRESS there to
@@ -794,11 +695,6 @@ static int do_left_combine( STAND_PARAM *stand , int lex_pos , int target_pos )
 }
 
 
-/* ============================================================
-analyze.c (need_compression)
-called by analyze.c (prepare_target_pattern)
-calls analyze.c (do_left_combine)
-==============================================================*/
 static int need_compression( STAND_PARAM *stand , SYMB a , int lex_pos , int target_pos )
 {
 	/*-- No stopwords are accepted, no matter what --*/
@@ -833,12 +729,6 @@ static int need_compression( STAND_PARAM *stand , SYMB a , int lex_pos , int tar
 	return do_left_combine(stand, lex_pos, target_pos) ;
 }
 
-/*========================================================================
-analyze.c (scan_clause_tree)
-Called by analyze.c (Evaluator)
-Calls analyze.c (deposit_stz)
-2006-11-02 : add KW *** arg, change call to GetOutputLink to direct access
-=========================================================================*/
 static void scan_clause_tree(STAND_PARAM *stand,int start_state,int start_pos)
 {
 	int next_state = FAIL ;
@@ -878,9 +768,7 @@ static void scan_clause_tree(STAND_PARAM *stand,int start_state,int start_pos)
 					/*-- no transition, try next clause --*/
 					continue ;
 				}
-				/*-- recall that the registry is shifted right one node to
-				account for the node that corresponds to total failure --*/
-				/*-- <revision date='2006-11-02'> Substitute for GetOutputLink </revision> --*/
+				/* The registry is shifted right one node to account for total failure. */
 				keyw = output_link[stand->registry[pos]][cl] ;
 				if (keyw == NULL)
 				{
@@ -950,15 +838,8 @@ static void scan_clause_tree(STAND_PARAM *stand,int start_state,int start_pos)
 	} /* -- end of outer loop -- */
 }
 
-/*========================================================================
-analyze.c (shallow_clause_scan)
-Called by analyze.c (evaluator)
-Calls analyze.c (deposit_stz)
-<remarks>Called by Evaluator to get a complete rule for this class. If we
-		can't get a complete rule we don't want one at all. If no composition
-		can up with one, force_standardization will activate</remarks>
-2006-11-02 : add KW *** arg, change call to GetOutputLink to direct access
-=========================================================================*/
+/* Require a single complete rule for this class; if none matches, fallback
+ * standardization handles the input. */
 static void shallow_clause_scan(STAND_PARAM *stand , int cl, int pos)
 {
 	KW *kw ;
@@ -968,7 +849,6 @@ static void shallow_clause_scan(STAND_PARAM *stand , int cl, int pos)
 	SEG * seg = stand->stz_info->segs ;
 	seg->End = pos - 1 ;
 	seg->Start = 0 ;
-	/*-- <revision date='2006-11-02'> Substitute for GetOutputLink </revision> --*/
 	for (kw = output_link[stand->registry[pos]][cl] ; kw != NULL; kw = kw->OutputNext)
 	{
 		/*-- once we get a short keyword, depart --*/
@@ -1007,10 +887,6 @@ static void shallow_clause_scan(STAND_PARAM *stand , int cl, int pos)
 	}
 }
 
-/* ====================================================================
-analyze.c (select_next_composition)
-called by analyze.c (evaluator)
-=======================================================================*/
 static int select_next_composition( STAND_PARAM *stand )
 {
 	int pos ;
@@ -1030,21 +906,10 @@ static int select_next_composition( STAND_PARAM *stand )
 	return FALSE ;
 }
 
-/* ====================================================================
-<summary>
-	<function name='analyze.c (make_singleton)'>
-	<remarks> Called to make a segment with a putative single position output.
-		Don't really need a KW. as long as copy_best knows how to handle
-		it. </remarks>
-	<called-by><functionref='analyze.c (default_seg_val)'/></called-by>
-	<revision date='2009-08-09'> Eliminate cl arg to make_singleton. </revision>
-</summary>
-=======================================================================*/
+/* Build a single-position fallback segment without a KW rule (handled by copy_best). */
 static void make_singleton( SEG *segments, SYMB sym , int pos, int depth, double score )
 {
-
-	/*-- <remarks> Since the segments go left to right and the positions go right to
-		left, the depth and position will usually be different. </remarks> --*/
+	/* Segments run left to right while positions run right to left. */
 	SEG *seg = segments + depth ;
 	seg->Start = pos ;
 	seg->End = pos ;
@@ -1053,11 +918,6 @@ static void make_singleton( SEG *segments, SYMB sym , int pos, int depth, double
 	seg->sub_sym = sym ;
 }
 
-/* ====================================================================
-analyze.c (deposit_stz)
-calls analyze.c (copy_stz, save_current_composition)
-called by analyze.c (force_deposit, shallow_clause_scan,scan_clause_tree)
-=======================================================================*/
 static void deposit_stz( STAND_PARAM *stand , double sum , int depth )
 {
 	STZ_PARAM * stz_info = stand->stz_info ;
@@ -1088,10 +948,6 @@ static void deposit_stz( STAND_PARAM *stand , double sum , int depth )
 
 #define DUP_DECREMENT .0025
 
-/* ====================================================================
-analyze.c (copy_stz)
-called by analyze.c (deposit_stz)
-=======================================================================*/
 static STZ * copy_stz(STAND_PARAM *stand ,double current_score)
 {
 	/* -- sort it into the list and knock the last one off the list
@@ -1146,7 +1002,7 @@ static STZ * copy_stz(STAND_PARAM *stand ,double current_score)
 		{
 			if (current_score == next_stz->raw_score)
 			{
-				/* -- 2008-03-14: first come, first served -- */
+				/* Tie-break by insertion order: first come, first served. */
 				cur_stz->score = next_stz->score - DUP_DECREMENT ;
 			}
 			break ;
@@ -1160,15 +1016,8 @@ static STZ * copy_stz(STAND_PARAM *stand ,double current_score)
 	return cur_stz ; /* -- tell the caller where we put it -- */
 }
 
-/* ====================================================================
-analyze.c (save_current_composition)
-called by analyze.c (deposit_stz)
-calls analyze.c (copy_best)
-<remarks>called by deposit_stz to align the current standardization output
-      symbols to the LEXEME input symbols - it depends on the correct
-      LEXEMES being present and the sym_sel reflecting the last composition.
-      Consequently it must be done at the time of deposit </remarks>
-=======================================================================*/
+/* Align current output symbols to lexemes using the active sym_sel composition;
+ * must run at deposit time while lexemes and sym_sel still match. */
 static void save_current_composition(STAND_PARAM *stand,SEG *segments, int depth, SYMB *best_output , DEF **best_defs)
 {
 	int lex_pos ;
@@ -1176,10 +1025,8 @@ static void save_current_composition(STAND_PARAM *stand,SEG *segments, int depth
 	int n = bounded_lex_count(stand) ;
 	int *sym_sel = stand->cur_sym_sel ;
 
-	/*-- <remarks> Get the definitions selected from save_defs - needed for outputting
-		the lexemes. Different definitions may give a different
-		standardization for the same input - the letter W may be standardized
-		as W if a SINGLE or WEST if a DIRECT </remarks> --*/
+	/* Record selected definitions because the same input token can standardize
+	 * differently by type (for example W as SINGLE vs WEST as DIRECT). */
 
 	for (lex_pos = FIRST_LEX_POS; lex_pos < n; lex_pos++)
 	{
@@ -1187,8 +1034,7 @@ static void save_current_composition(STAND_PARAM *stand,SEG *segments, int depth
 	}
 	best_defs[lex_pos] = NULL ;
 
-	/*-- <remarks> Segments go backwards (right to left) , but the content for
-      each segment goes left to right </remarks> --*/
+	/* Segments run right to left while each segment's content runs left to right. */
 
 	for (level = depth, lex_pos = FIRST_LEX_POS; level >= START_DEPTH; level--)
 	{
@@ -1206,12 +1052,7 @@ static void save_current_composition(STAND_PARAM *stand,SEG *segments, int depth
    }
 }
 
-/* ====================================================================
-analyze.c (copy_best)
-called by analyze.c (save_current_composition)
-<remarks> Called by save_current_composition to decompress stopword and word
-      sequences </remarks>
-=======================================================================*/
+/* Decompress stopword and word sequences back onto lexeme positions. */
 static int copy_best( STAND_PARAM *stand , const int *sym_sel , SYMB output_symb , int beg , SYMB *best_output )
 {
 	int lex_pos ;
@@ -1226,8 +1067,7 @@ static int copy_best( STAND_PARAM *stand , const int *sym_sel , SYMB output_symb
 	/* Expand this symbol over the lexemes compressed into its target position. */
 	for (lex_pos = beg; lex_pos < n && orig_pos[lex_pos] < next_target_pos; lex_pos++)
 	{
-		/*-- <remarks> Check for errant RIGHT_COMPRESS - put it back into STREET
-			if possible </remarks> --*/
+		/* Move an errant RIGHT_COMPRESS token back into STREET when possible. */
 
 		if (( lex_pos > FIRST_LEX_POS ) && ( output_symb != STREET ) && ( stand->comp_lex_sym[lex_pos][sym_sel[lex_pos]] == RIGHT_COMPRESS ) && ( best_output[lex_pos - 1] == STREET ))
 		{
@@ -1241,12 +1081,7 @@ static int copy_best( STAND_PARAM *stand , const int *sym_sel , SYMB output_symb
 	return lex_pos ;
 }
 
-/* ====================================================================
-analyze.c (lex_has_def)
-called by analyze.c (non_geocode_address, modify_position)
-scan the ith row of comp_lex_sym for the symbol sym
-returns the matching cell j
-=======================================================================*/
+/* Scan row i of comp_lex_sym for sym; returns the matching index or FAIL. */
 static int lex_has_def(STAND_PARAM *stand, int i, SYMB sym)
 {
 	int j ;
@@ -1263,10 +1098,6 @@ static int lex_has_def(STAND_PARAM *stand, int i, SYMB sym)
 	return FAIL ;
 }
 
-/* ====================================================================
-analyze.c (have_schema_symbol)
-called by analyze.c (schema_modify_position)
-=======================================================================*/
 static int have_schema_symbol(const int *check_dir,SYMB sym)
 {
 	if (check_dir != NULL)
@@ -1279,19 +1110,8 @@ static int have_schema_symbol(const int *check_dir,SYMB sym)
 	return FALSE ;
 }
 
-/* ====================================================================
-<summary>
-	<function name='analyze.c (default_seg_val)'/>
-	<calls> <functionref='analyze.c (make_singleton)'/> </calls>
-	<called-by> <functionref='analyze.c (force_arc_clause,
-		force_macro_clause)'/> </called-by>
-	<revision date='2009-08-09'> Fourth arg now used to determine if
-		the sym_sel should be initialized to the first definition :
-		save_composition uses the value. We will do that when we
-		have no idea at all which the right one is -- and there is
-		always at least one. </revision>
-</summary>
-=======================================================================*/
+/* When use_default_sym is set, initialize sym_sel to 0 (the first definition,
+ * which always exists) so save_current_composition has a valid selection. */
 #define DEPTH_POS (num_lexes - 1 - depth)
 
 static void default_seg_val( int *sym_sel, int num_lexes, SEG *segments, int use_default_sym, SYMB sym, double score )
@@ -1301,21 +1121,13 @@ static void default_seg_val( int *sym_sel, int num_lexes, SEG *segments, int use
 	{
 		if (use_default_sym)
 		{
-			/*-- <revision date='2009-08-09'> Set default only if told to do so </revision> --*/
-			sym_sel[DEPTH_POS] = 0 ; /* -- default value -- */
+			sym_sel[DEPTH_POS] = 0 ;
 		}
-		/*-- <revision date='2009-08-09'> Eliminate cl arg to make_singleton. </revision> --*/
 		make_singleton(segments,sym,DEPTH_POS,depth,score) ;
 	}
 }
 
-/* ====================================================================
-analyze.c (modify_position)
-called by analyze.c (schema_modify_position,force_macro_clause)
-calls analyze.c (lex_has_def)
-<remarks>If the input symbol is found at pos, then we put the out_sym as the sub_sym
-at depth in seg
-=======================================================================*/
+/* If in_sym is present at pos, assign out_sym as sub_sym at depth in seg. */
 static int modify_position(STAND_PARAM *stand, SEG *seg, int depth, int pos, SYMB in_sym, SYMB out_sym)
 {
 	int sel ;
@@ -1331,16 +1143,9 @@ static int modify_position(STAND_PARAM *stand, SEG *seg, int depth, int pos, SYM
 	return FALSE ;
 }
 
-/* ====================================================================
-analyze.c (schema_modify_position)
-- called by analyze.c (force_arc_clause)
-calls analyze.c (have_schema_symbol, modify_position)
-=======================================================================*/
+/* Modify position only when out_sym is present in the reference dataset schema. */
 static int schema_modify_position( STAND_PARAM  *stand , SEG *segments , int depth , int lex_pos , SYMB in_sym , SYMB out_sym )
 {
-	/* -- note: this requires that attributes are present. It
-	only works if we're working within a particular
-	reference dataset. -- */
 	if (have_schema_symbol(stand->have_ref_att, out_sym))
 	{
 		return modify_position(stand, segments, depth, lex_pos, in_sym, out_sym) ;
@@ -1350,15 +1155,8 @@ static int schema_modify_position( STAND_PARAM  *stand , SEG *segments , int dep
 
 
 
-/* ====================================================================
-analyze.c (force_arc_clause)
-called by analyze.c (evaluator)
-calls analyze.c (default_seg_val, schema_modify_position and force_deposit)
-<remarks>We're going to force standardization on an Arc clause without
-      much computation. first_composition has already done its work,
-      so we go through the lex_sym looking for likely constructions , using
-      the schema read as a guide </remarks>
-=======================================================================*/
+/* Force standardization on an arc clause using the reference schema as a guide
+ * after first_composition() has populated comp_lex_sym. */
 static void force_arc_clause( STAND_PARAM *stand )
 {
 	int lex_start ;
@@ -1426,17 +1224,9 @@ static void force_macro_clause(STAND_PARAM *stand)
 	force_deposit(stand, n - 1);
 }
 #endif
-/* ====================================================================
-<summary>
-	<function name='analyze.c (force_deposit)'/>
-	<called-by> <function ref='analyze.c (force_arc_clause,force_macro_clause)'/> </called-by>
-	<calls> <function ref='analyze.c (deposit_stz)'/> </calls>
-</summary>
-=======================================================================*/
+/* Fallback for unknown tokens: assign a very low non-zero score. */
 static void force_deposit( STAND_PARAM *stand , int depth )
 {
-	/*-- <remarks> Worst case scenario: we have a string of unknowns. It'll score
-		really low, but not zero. </remarks> --*/
 	double sum = 0.00 ;
 	int level ;
 	SEG *segments = stand->stz_info->segs ;
@@ -1447,11 +1237,6 @@ static void force_deposit( STAND_PARAM *stand , int depth )
 	deposit_stz( stand , sum , depth ) ;
 }
 
-/* ====================================================================
-analyze.c (non_geocode_address)
-called by analyze.c (evaluator)
-calls analyze.c (lex_has_def)
-=======================================================================*/
 static int non_geocode_address(STAND_PARAM *stand)
 {
 	int pos;
@@ -1464,10 +1249,7 @@ static int non_geocode_address(STAND_PARAM *stand)
 	return FALSE;
 }
 
-/* ====================================================================
-analyze.c (output_raw_elements)
-print out the raw elements of the tokens
-=======================================================================*/
+/* Print the raw token elements. */
 void output_raw_elements( STAND_PARAM * stand , ERR_PARAM *err_p )
 {
 	int stz_no ;
@@ -1517,7 +1299,7 @@ void output_raw_elements( STAND_PARAM * stand , ERR_PARAM *err_p )
 		{
             SYMB k;
 			def = cur_stz->definitions[lex_pos] ;
-			/*-- 2010-11-18 : handle end STOPWORD --*/
+			/* Handle trailing STOPWORD. */
 			k = cur_stz->output[lex_pos] ;
 			if ( err_p == NULL )
 			{

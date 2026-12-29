@@ -11,7 +11,6 @@
 #include "utils/builtins.h"
 
 #undef DEBUG
-// #define DEBUG 1
 
 #include "pagc_api.h"
 #include "pagc_std_api.h"
@@ -774,7 +773,7 @@ fill_stdaddr_values(char **values, const STDADDR *stdaddr)
  * The signature for standardize_address follows. The lextab, gaztab and
  * rultab should not change once the reference has been standardized and
  * the same tables must be used for a geocode request as were used on the
- * reference set or the matching will get degregated.
+ * reference set or the matching will get degraded.
  *
  *   select * from standardize_address(
  *       lextab text,  -- name of table of view
@@ -788,7 +787,7 @@ fill_stdaddr_values(char **values, const STDADDR *stdaddr)
  *   insert into stdaddr (...)
  *       select (std).* from (
  *           select standardize_address(
- *               'lextab', 'gaztab', 'rultab', micro, marco) as std
+ *               'lextab', 'gaztab', 'rultab', micro, macro) as std
  *             from table_to_standardize) as foo;
  *
  * The structure of the lextab and gaztab tables of views must be:

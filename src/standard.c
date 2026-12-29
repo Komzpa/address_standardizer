@@ -18,10 +18,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 */
 
-/*-- For pagc-0.4.2 : last revised 2012-07-18 --*/
 
 #undef DEBUG
-//#define DEBUG 1
 
 #include "postgres.h"
 #include <stdio.h>
@@ -41,7 +39,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 #define GAZ_LEXICON
 
 /* -- local prototypes -- */
-/*-- <revision date='2012-07-22'> Keep track of start_state </revision> --*/
 static int close_stand_field(STAND_PARAM *) ;
 static int scan_string(STAND_PARAM *, char *) ;
 static char * scan_next(STAND_PARAM *, char *) ;
@@ -189,22 +186,10 @@ static int is_combining_mark(const char *character)
 #define MAX_STANDARDIZATION_ERROR_INPUT \
 	((int) (MAXSTRLEN - sizeof(NO_STANDARDIZATION_PREFIX) - 1))
 
-/*========================================================================
-<summary>
-	<function name='standard.c (standardize_field)'/>
-		<remarks>This function is called with a pointer to the
-			str to standardize and a start state indicating
-			the kind of standardization to perform. It invokes
-			the scanner to start the creation of the morphemes
-		<calls><functionref='tokenize.c (initialize_morphs)'/></calls>
-		<calls><functionref='close_stand_field'/></calls>
-		<calls><functionref='scan_string'/></calls>
-</summary>
-=========================================================================*/
+/* Scan input string into morphemes using client_start_state and evaluate it. */
 int standardize_field(STAND_PARAM *stand ,char *in_str , int client_start_state )
 {
-	/*-- <revision date='2009-08-13'> Support multiple lexicons </revision> --*/
-	/*-- <revision date='2012-06-01'> Add gaz_lexicon to be triggered on start_state= MACRO </revision> --*/
+	/* Select address, POI, or (for MACRO) gazetteer lexicon based on start state. */
 	stand->lexicon = stand->address_lexicon ;
 	if (client_start_state > EXTRA_STATE)
 	{
@@ -219,14 +204,12 @@ int standardize_field(STAND_PARAM *stand ,char *in_str , int client_start_state 
 		}
 	}
 #endif
-	/*-- <revision date='2012-07-22'> Keep track of start_state </revision> --*/
 	stand->start_state = client_start_state ;
 	initialize_morphs(stand) ;
 	if (!scan_string(stand,in_str))
 	{
 		return FALSE ;
 	}
-	/*-- <revision date='2012-07-22'> Keep track of start_state </revision> --*/
 	return close_stand_field(stand) ;
 }
 
@@ -236,14 +219,13 @@ static int scan_string(STAND_PARAM *stand ,char *in_str )
 	while (TRUE)
 	{
 		char a = *src ;
-		/*-- <remarks> If we're done, process the tokens: </remarks> --*/
+		/* Process scanned tokens when input ends. */
 		if ((a == '\n') || (a == SENTINEL))
 		{
 			return process_input(stand) ;
 		}
-		/*-- <remarks> Gather sequences into tokens: </remarks> --*/
+		/* Gather sequences into tokens. */
 		src = scan_next(stand,src) ;
-		/*-- <remarks> Check for errors: </remarks> --*/
 		if (src == NULL)
 		{
 			break ;
@@ -430,30 +412,6 @@ scan_next(STAND_PARAM *stand, char *input)
 
 #ifdef BUILD_API
 
-/*
-typedef struct STANDARDIZER_s {
-    int data;
-    char *err_msg;
-} STANDARDIZER;
-
-typedef struct STDADDR_s {  // define as required
-   char *house_num;
-   char *prequal;
-   char *pretype;
-   char *predir;
-   char *name;
-   char *suftype;
-   char *sufdir;
-   char *sufqual;
-   char *extra;
-   char *city;
-   char *state;
-   char *postcode;
-   char *country;
-} STDADDR;
-
-*/
-
 STANDARDIZER *std_init(void)
 {
     STANDARDIZER *std;
@@ -583,13 +541,6 @@ void print_stdaddr( STDADDR *result )
         printf("      unit: %s\n", coalesce(result -> unit, ""));
     }
 }
-
-/*
-STDADDR *std_standardize_one(STANDARDIZER *std, char *address_one_line, int options)
-{
-    return NULL;
-}
-*/
 
 /* Replace one STDADDR field with a caller-supplied structured component. */
 static void
@@ -783,16 +734,7 @@ std_standardize(STANDARDIZER *std,
 
 #else
 
-/*========================================================================
-<summary>
-	<function name='standard.c (init_stand_process)'/>
-	<remarks>set up process level, opens the lexicons and rules
-		and default definitions for the tokenizer</remarks>
-	<calls><functionref='(gamma.c) create_rules'/>, <functionref='(lexicon.c) create_lexicon'/>,
-		<functionref='(tokenize.c) setup_default_defs'/> and
-		<functionref='(analyze.c) install_def_block_table'/></calls>
-</summary>
-=========================================================================*/
+/* Initialize process-level rules, lexicons, default tokenizer definitions, and def blockers. */
 int init_stand_process(PAGC_GLOBAL *pagc_global ,const char *rule_name, const char *lexicon_name , const char *gazetteer_name , const char *featword_name)
 {
 	pagc_global->rules = create_rules(rule_name,pagc_global) ;
@@ -800,7 +742,6 @@ int init_stand_process(PAGC_GLOBAL *pagc_global ,const char *rule_name, const ch
 	{
 		return FALSE ;
 	}
-	/*-- <revision date='2009-08-13'> Support multiple lexicons </revision> --*/
 	pagc_global->addr_lexicon = create_lexicon(pagc_global ,lexicon_name , gazetteer_name) ;
 	if (pagc_global->addr_lexicon == NULL)
 	{
@@ -812,7 +753,7 @@ int init_stand_process(PAGC_GLOBAL *pagc_global ,const char *rule_name, const ch
 		return FALSE ;
 	}
 #ifdef GAZ_LEXICON
-	/*-- <revision date='2012-06-01'> Add gaz_lexicon to be triggered on start_state = MACRO </revision> --*/
+	/* Separate gazetteer lexicon used when start_state is MACRO. */
 	pagc_global->gaz_lexicon = create_lexicon(pagc_global,gazetteer_name,NULL) ;
 	if (pagc_global->gaz_lexicon == NULL)
 	{
@@ -828,15 +769,7 @@ int init_stand_process(PAGC_GLOBAL *pagc_global ,const char *rule_name, const ch
 
 #endif
 
-/*========================================================================
-<summary>
-	<function name='standard.c (close_stand_process)'/>
-	<remarks> Called on exit to close down standardizer </remarks>
-	<calls> <functionref='(tokenize.c) remove_default_defs'/>,
-		<functionref='(gamma.c) destroy_rules'/> and
-		<functionref='lexicon.c (destroy_lexicon)'/></calls>
-</summary>
-=========================================================================*/
+/* Release process-level default definitions, rules, and lexicons. */
 void close_stand_process(PAGC_GLOBAL * pagc_global)
 {
 	if (pagc_global == NULL)
@@ -847,26 +780,18 @@ void close_stand_process(PAGC_GLOBAL * pagc_global)
 	remove_default_defs(pagc_global) ;
     DBG("destroy_rules(__pagc_global__->rules) ;");
 	destroy_rules(pagc_global->rules) ;
-	/*-- <revision date='2009-08-13'> Support multiple lexicons </revision> --*/
     DBG("destroy_lexicon(__pagc_global__->addr_lexicon)");
 	destroy_lexicon(pagc_global->addr_lexicon) ;
     DBG("destroy_lexicon(__pagc_global__->poi_lexicon)");
 	destroy_lexicon(pagc_global->poi_lexicon) ;
-	/*-- <revision date='2012-06-01'> Add gaz_lexicon to be triggered on start_state = MACRO </revision> --*/
 #ifdef GAZ_LEXICON
     DBG("destroy_lexicon(__pagc_global__->gaz_lexicon)");
 	destroy_lexicon(pagc_global->gaz_lexicon) ;
 #endif
 }
 
-/*========================================================================
-<summary>
-	<function name='standard.c (init_stand_context)'/>
-	<param name='errors'>belongs to the dataset context.</param>
-	<calls><functionref='analyze.c (create_segments)'/>
-	<returns>NULL on allocation failure.</returns>
-</summary>
-=========================================================================*/
+/* Allocate and initialize per-context standardizer state (errors belongs to the
+ * dataset context). Returns NULL on allocation failure. */
 STAND_PARAM *init_stand_context(PAGC_GLOBAL *global, ERR_PARAM *errors, int exhaustive_flag)
 {
 	STAND_PARAM *stand = pagc_calloc(1, sizeof(*stand), errors);
@@ -896,13 +821,7 @@ STAND_PARAM *init_stand_context(PAGC_GLOBAL *global, ERR_PARAM *errors, int exha
 }
 
 
-/*========================================================================
-<summary>
-	<function name='standard.c (close_stand_context)'/>
-	<remarks> Closes the <code>STAND_PARAM</code> record </remarks>
-	<calls><functionref='analyze.c (destroy_segments)'/></calls>
-</summary>
-=========================================================================*/
+/* Release per-context STAND_PARAM state and segment buffers. */
 void close_stand_context(STAND_PARAM *stand)
 {
 	if (stand == NULL)
@@ -912,22 +831,11 @@ void close_stand_context(STAND_PARAM *stand)
 	free(stand);
 }
 
-/*========================================================================
-<summary>
-	<function name='standard.c (close_stand_field)'/>
-	<remarks> Sends the scanned and processed input to the evaluator </remarks>
-	<called-by> <functionref='standard.c (standardize_field)'/></called-by>
-	<calls> <functionref='analyze.c (evaluator)'/> , <functionref='export.c (stuff_fields)'/></calls>
-	<returns>FALSE on error</returns>
-	<revision date='2012-07-22'> Keep track of start_state </revision>
-</summary>
-=========================================================================*/
+/* Evaluate the scanned input and populate output fields; returns FALSE on error. */
 static int close_stand_field(STAND_PARAM *stand)
 {
-	/*-- <revision date='2012-07-22'> Keep track of start_state </revision> --*/
 	if (evaluator(stand))
 	{
-		/*-- <remarks> Write the output into the fields. </remarks> --*/
 		stuff_fields(stand) ;
 		return TRUE ;
 	}

@@ -16,10 +16,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 */
 
-/* For pagc-0.4.0 : last revised 2010-11-01 */
 
 #undef DEBUG
-//#define DEBUG
 
 #include <stdarg.h>
 #include <stdio.h>
@@ -99,12 +97,7 @@ turn_off_error_log(ERR_PARAM *err_p)
    return TRUE;
 }
 
-/* ----------------------------------------------------------
-err_param.c (empty_errors)
-calls : err_param.c (turn_off_error_log)
-returns FALSE when all errors have been reported.
-TRUE otherwise
-------------------------------------------------------------*/
+/* Returns FALSE when all errors have been reported, TRUE otherwise. */
 int empty_errors( ERR_PARAM *err_p ,
                   int *is_fatal ,
                   char *err_dest ) {
@@ -162,11 +155,7 @@ pagc_error(ERR_PARAM *err_p, const char *fmt, ...)
    register_error(err_p);
 }
 
-/* -----------------------------------------------------------
-err_param.c (register_error)
-called after the error is written to the error_buf
-stdlib.h (malloc) stdio.h (fprintf,fflush) string.h (strcpy)
------------------------------------------------------------- */
+/* Called after an error message is written to err_p->error_buf. */
 void register_error( ERR_PARAM *err_p ) {
    int i ;
    ERR_REC *err_mem ;
@@ -222,13 +211,10 @@ void register_error( ERR_PARAM *err_p ) {
 }
 
 
-/*==========================================
-2006-11-02 add new arg
-===========================================*/
 void send_fields_to_error( ERR_PARAM *err_p ,
                            char **s_fields ) {
 
-   send_fields_to_stream( s_fields , /* 2006-11-02 */
+   send_fields_to_stream( s_fields ,
                           err_p -> stream ,
                           SCREEN , FALSE ) ;
 }

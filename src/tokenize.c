@@ -1,10 +1,8 @@
-/* -- tokenize.c
+/* tokenize.c
 
 This module takes the lexical scanner's output, possibly recombining
 it, looking it up in the lexicon for possible definitions, preparing
 the input for application to the set of rules.
-
-Prototype 7H08 (This file was written by Walter Sinclair).
 
 This file is part of PAGC.
 
@@ -61,11 +59,7 @@ static void reset_lexeme( LEXEME * ) ;
 static void combine_lexemes( STAND_PARAM * , struct morph * , DEF * ) ;
 static int phrase_from_morphs( struct morph * , char * , int  , int ) ;
 
-/* --------------------------------------------------------------
-tokenize.c (setup_default_defs)
-called by standard.l (init_stand_process) when process is started
-calls lexicon.c (create_def)
---------------------------------------------------------------- */
+/* Initialize default definition lists for each morph token category. */
 int setup_default_defs(PAGC_GLOBAL *glo_p) {
    static const struct { DEFDEF slot; SYMB token; int order; } defs[] = {
       { DFRACT,  FRACT,  0 }, { DSINGLE, SINGLE, 0 },
@@ -101,11 +95,7 @@ int setup_default_defs(PAGC_GLOBAL *glo_p) {
    return TRUE;
 }
 
-/* ----------------------------------------------------------------
-tokenize.c (remove_default_defs)
-called by standard.l (close_stand_process) when process is finished
-calls lexicon.c (destroy_def_list)
------------------------------------------------------------------ */
+/* Free default definition lists allocated by setup_default_defs(). */
 void remove_default_defs(PAGC_GLOBAL *glo_p) {
    DEFDEF i;
 
@@ -117,18 +107,9 @@ void remove_default_defs(PAGC_GLOBAL *glo_p) {
    glo_p->default_def = NULL;
 }
 
-/* ---------------------------------------------------------
-tokenize.c (process_input)
-return FALSE on error (too many lexemes)
-calls tokenize.c (process_lexeme)
---------------------------------------------------------- */
+/* Convert remaining morphs into lexemes; returns FALSE if too many lexemes. */
 int process_input( STAND_PARAM *s_p ) {
-  /* -- process all the morphs not yet made into lexemes
-     -- called by scanner -- */
-
-
-
-  s_p -> cur_morph--  ; /* -- back it down - no more morphs coming -- */
+  s_p -> cur_morph--  ; /* Back up: no more morphs are coming. */
   while ( s_p -> base_morph <= s_p -> cur_morph  ) {
      s_p -> base_morph = process_lexeme( s_p ,
                                          s_p -> cur_morph ,
@@ -147,14 +128,7 @@ int process_input( STAND_PARAM *s_p ) {
   return TRUE ;
 }
 
-/* ---------------------------------------------------------
-tokenize.c (new_morph)
-return FALSE if the the text is too long or too many lexemes
-are created
-called by standard.l (yylex)
-calls tokenize.c (process_lexeme) and util.c (upper_case)
-calls tokenize.c (next_morph)
---------------------------------------------------------- */
+/* Record one morpheme; returns FALSE if text is too long or too many lexemes. */
 int new_morph( STAND_PARAM *s_p ,
                DEFDEF t ,
                const char *s ,
@@ -215,11 +189,7 @@ static int next_morph( STAND_PARAM *s_p ) {
    return TRUE ;
 }
 
-/*-----------------------------------------------------
-tokenize.c (set_term)
-called by standard.l (yylex)
-adds a terminator to a morph
-------------------------------------------------------*/
+/* Set the terminator code on the preceding morph. */
 void set_term( STAND_PARAM *s_p ,
                int c ,
                const char *s ) {
@@ -242,10 +212,6 @@ void set_term( STAND_PARAM *s_p ,
       s_p -> morph_array[ i - 1 ] . Term = c ;
 }
 
-/*-------------------------------------------------------
-tokenize.c (no_space)
-called by tokenize.c (reunite_mixed, is_direction_letter)
---------------------------------------------------------*/
 static int no_space( LEXEME *lex_p ,
                      struct morph *morph_p  ) {
    int k ;
@@ -256,11 +222,7 @@ static int no_space( LEXEME *lex_p ,
               FALSE ) ;
 }
 
-/*-----------------------------------------------------
-tokenize.c (initialize_morphs)
-called by standard.l (standardize_field)
-calls tokenize.c (reset_lexeme)
-------------------------------------------------------*/
+/* Reset morph and lexeme buffers before scanning a new field. */
 void initialize_morphs( STAND_PARAM *s_p ) {
    int i ;
 
@@ -274,16 +236,8 @@ void initialize_morphs( STAND_PARAM *s_p ) {
    }
 }
 
-/*---------------------------------------------------------
-tokenize.c (process_lexeme)
-return ERR_FAIL on error (too many lexemes)
-called by tokenize.c (process_input, new_morph)
-calls tokenize.c (phrase_from_morphs, set_lexeme, is_route,
-find_def_type, reunite_mixed, mark_hyphen_unit)
-calls (lexicon.c) find_entry
-MACROS: BLANK_STRING
-string.h (strncmp)
------------------------------------------------------------*/
+/* Match the longest lexicon phrase from base_m..cur_m, add it as a lexeme,
+ * and recombine adjacent morphs; returns next unprocessed morph or ERR_FAIL. */
 static int process_lexeme( STAND_PARAM *s_p ,
                            int cur_m,
                            int base_m ) {
@@ -365,10 +319,6 @@ static int process_lexeme( STAND_PARAM *s_p ,
    return Ceiling + 1 ;
 }
 
-/*-----------------------------------------------------
-tokenize.c (is_symb_on_list)
-called by tokenize.c (find_def_type, is_route)
-------------------------------------------------------*/
 static int is_symb_on_list( SYMB a ,
                             const SYMB *list ,
                             size_t count ) {
@@ -381,11 +331,6 @@ static int is_symb_on_list( SYMB a ,
    return FALSE ;
 }
 
-/*-----------------------------------------------------
-tokenize.c (is_route)
-called by process_lexeme
-calls tokenize.c (is_symb_on_list)
-------------------------------------------------------*/
 static int is_route( ENTRY *E ) {
    DEF *D ;
 
@@ -400,12 +345,6 @@ static int is_route( ENTRY *E ) {
    return FALSE ;
 }
 
-/*-----------------------------------------------------
-tokenize.c (is_direction_letter)
-called by tokenize.c (numeric_tail)
-call tokenize.c (no_space)
-string.h (strlen)
-------------------------------------------------------*/
 static int is_direction_letter( LEXEME *cur_lex_p ,
                                 LEXEME *prev_lex_p ,
                                 struct morph *morph_p ,
@@ -485,17 +424,10 @@ static int is_ordinal_suffix( LEXEME *cur_lex_p ,
 #endif
 
 
-/*----------------------------------------------------------
-tokenize.c (is_zip)
-called by tokenize.c (reunite_mixed)
-calls tokenize.c (combine_lexemes, no_space, find_def_type)
-string.h (strlen) ctype.h (isalpha,isdigit)
------------------------------------------------------------*/
+/* Detect and recombine Canadian postal codes and US ZIP codes. */
 static int is_zip( STAND_PARAM *s_p ,
                    DEF **d_p ,
                    struct morph *morph_p  ) {
-   /* -- Canadian Postal Code and US zip code -
-      called by reunite_mixed -- */
    DEFDEF d ;
    char *cur_txt ;
    int alt_state ;
@@ -629,16 +561,10 @@ static int is_zip( STAND_PARAM *s_p ,
    return TRUE ;
 }
 
-/*----------------------------------------------------------
-tokenize.c (fix_mixed)
-called by tokenize.c (reunite_mixed)
-calls tokenize.c (combine_lexemes, no_space, find_def_type)
-----------------------------------------------------------*/
+/* Recombine alphabetic and numeric sequences split by the scanner into a MIXED identifier. */
 static void fix_mixed( STAND_PARAM *s_p ,
                        DEF **d_p ,
                        struct morph *morph_p  ) {
-   /* -- recombine alphabet sequences and numeric sequences split apart by
-      the lexical scanner - but only if they form an identifier. -- */
    LEXEME *cur_lex_p ;
    LEXEME *prev_lex_p ;
 
@@ -698,16 +624,10 @@ static void fix_mixed( STAND_PARAM *s_p ,
                     d_p[ DMIXED ]  ) ;
 }
 
-/*-----------------------------------------------------
-tokenize.c (reunite_mixed)
-called by tokenize.c (process_lexeme)
-calls tokenize.c (is_zip, numeric_tail, fix_mixed)
-------------------------------------------------------*/
 static void reunite_mixed( STAND_PARAM *s_p ,
                            DEF **d_p ,
                            struct morph *morph_p ,
                            char *LT ) {
-   /* -- called by process_lexeme -- */
 
    if ( is_zip( s_p ,
                 d_p ,
@@ -726,19 +646,11 @@ static void reunite_mixed( STAND_PARAM *s_p ,
               morph_p ) ; /* -- handle mixed identifiers -- */
 }
 
-/*-----------------------------------------------------
-tokenize.c (mark_hyphen_unit)
-called by tokenize.c (process_lexeme)
-calls tokenize.c (find_def_type)
-------------------------------------------------------*/
+/* If the second lexeme is a number following a hyphenated number, mark the first as DUNIT. */
 static void mark_hyphen_unit( int n ,
                               LEXEME *lex_p ,
                               struct morph *morph_p ,
                               DEF **def_ptr  ) {
-
-   /* -- if the current lexeme is the second and the previous is terminated
-      by a hyphen and both are numbers, redefine the previous lexeme to
-      be a unittail. -- */
 
    LEXEME *cur_lex_p ;
 
@@ -759,17 +671,11 @@ static void mark_hyphen_unit( int n ,
 }
 
 
-/*---------------------------------------------------------------------
-tokenize.c (numeric_tail)
-called by tokenize.c (reunite_mixed )
-calls tokenize.c (combine_lexemes, find_def_type, is_direction_letter)
-----------------------------------------------------------------------*/
+/* Handle direction letters, fractions, and ordinals that immediately follow a number. */
 static void numeric_tail( STAND_PARAM *s_p ,
                           DEF **d_p ,
                           struct morph *morph_p ,
                           char *LT ) {
-
-   /* -- all subsequent items follow a number -- */
    int n ;
    LEXEME *prev_lex_p ;
    LEXEME *cur_lex_p ;
@@ -818,11 +724,6 @@ static void numeric_tail( STAND_PARAM *s_p ,
 
 }
 
-/*-----------------------------------------------------
-tokenize.c (new_defs)
-called by tokenize.c (process_lexemes)
-MACROS: BLANK_STRING
-------------------------------------------------------*/
 static DEF *new_defs( struct morph *morph_p ,
                       DEF **d_p ,
                       ENTRY *Cur ,
@@ -830,11 +731,8 @@ static DEF *new_defs( struct morph *morph_p ,
                       char *LTarget ) {
    DEFDEF s ;
 
-   /* -- A single or double letter sequence, even if found in the lexicon,
-      may be only that - the two letter abbreviation for Alaska may be
-      part of a unit number. A more sophisticated solution might be to
-      check context - but implementation has all sorts of pitfalls - maybe
-      later -- */
+   /* A single- or double-letter sequence may be part of a unit number even
+    * when it matches a lexicon entry (for example "AK"). */
 
    s = ( morph_p + pos ) -> Sym ;
 
@@ -855,14 +753,7 @@ static DEF *new_defs( struct morph *morph_p ,
    return d_p[ s ] ;
 }
 
-/*-----------------------------------------------------
-tokenize.c (find_def_type)
-searches a definition list looking for one that matches
-the type
-calls tokenize.c (is_symb_on_list)
-called by tokenize.c (process_lexeme etc)
-return TRUE if found
-------------------------------------------------------*/
+/* Return TRUE if df contains any definition whose type is in slist. */
 int find_def_type( DEF *df ,
                    const SYMB *slist ,
                    size_t count ) {
@@ -877,11 +768,6 @@ int find_def_type( DEF *df ,
    return FALSE ;
 }
 
-/*-----------------------------------------------------
-tokenize.c (set_lexeme)
-called by tokenize.c (process_lexeme)
-string.h (strcpy)
-------------------------------------------------------*/
 static int set_lexeme( STAND_PARAM *s_p ,
                        int Start ,
                        int End ,
@@ -907,11 +793,7 @@ static int set_lexeme( STAND_PARAM *s_p ,
    return TRUE ;
 }
 
-/*-------------------------------------------------------
-tokenize.c (reset_lexeme)
-called by tokenize.c (combine_lexemes, initialize_morphs)
-NULL out the lexeme's text buffer
---------------------------------------------------------*/
+/* Clear a lexeme's definition list and zero its text buffer. */
 static void reset_lexeme( LEXEME *lex_p ) {
    int i ;
    char *s ;
@@ -925,15 +807,10 @@ static void reset_lexeme( LEXEME *lex_p ) {
    }
 }
 
-/*-----------------------------------------------------
-tokenize.c (combine_lexemes)
-called by tokenize.c (is_zip, fix_mixed , numeric tail)
-calls tokenize.c (phrase_from_morphs, reset_lexeme)
-------------------------------------------------------*/
+/* Merge the current lexeme into the previous one with definition list d. */
 static void combine_lexemes( STAND_PARAM *s_p ,
                              struct morph * morph_p ,
                              DEF *d ) {
-   /* -- combine the current Lexeme with the previous one -- */
     LEXEME *CurLexVector ;
     LEXEME *PrevLexVector ;
 
@@ -953,12 +830,7 @@ static void combine_lexemes( STAND_PARAM *s_p ,
     s_p -> LexNum-- ;
 }
 
-/*--------------------------------------------------------
-tokenize.c (phrase_from_morphs)
-called by tokenize.c (process_lexemes , combine_lexemes)
-concatenate the morph strings into a single string
-uses macro BLANK_STRING
----------------------------------------------------------*/
+/* Concatenate morphs beg..end into Dest, stopping at a hard break (Term == 1). */
 static int phrase_from_morphs( struct morph *morph_vector ,
                                char *Dest ,
                                int beg ,

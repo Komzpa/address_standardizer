@@ -18,7 +18,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 */
 
-/* For pagc-0.4.0 : last revised 2009-10-03 */
 
 #include <stdio.h>
 #include <string.h>
@@ -35,7 +34,6 @@ static void scan_unit_target( STAND_PARAM * , int  ) ;
 static char *get_standard( STAND_PARAM * , int , int ) ;
 static char *get_definition_text( STAND_PARAM * , int ) ;
 
-//#ifndef BUILD_API
 
 /* -- local storage -- */
 static const char *field_start_tag[][3] = {
@@ -97,18 +95,12 @@ static const char *landmark_record_end_tag[ ] = {
    "   </landmark>\n" , "\n", "\n"
 } ;
 
-//#endif
 
 static const SYMB ord_list[] = { ORD } ;
 
-/*----------------------------------------------------------------
-export.c (init_output_fields)
-----------------------------------------------------------------*/
+/* Clear output fields: BOTH for micro+macro, RIGHT for macro only, LEFT for micro only. */
 void init_output_fields( STAND_PARAM *stand , int which_fields )
 {
-	/* -- called with BOTH to erase both the micro and macro fields
-		called with RIGHT to erase only the macro fields, and
-		LEFT to erase only the micro fields -- */
 	int i  ;
 	char **standard_fields = stand->standard_fields ;
 	/*-- Decide which set of fields to initialize --*/
@@ -145,9 +137,6 @@ void init_output_fields( STAND_PARAM *stand , int which_fields )
 	}
 }
 
-/*-----------------------------------------
-export.c (sym_to_field)
--------------------------------------------*/
 int sym_to_field( SYMB sym )
 {
 	int fld = NEEDHEAD ;
@@ -158,10 +147,6 @@ int sym_to_field( SYMB sym )
 	return FAIL ;
 }
 
-/*--------------------------------------------------
-export.c (get_definition_text)
--- called by export.c (get_standard)
----------------------------------------------------*/
 static char *get_definition_text( STAND_PARAM *stand , int lex_pos )
 {
 	DEF *best_def = stand->best_defs[lex_pos] ;
@@ -172,15 +157,10 @@ static char *get_definition_text( STAND_PARAM *stand , int lex_pos )
 	return stand->lex_vector[lex_pos].Text ;
 }
 
-/*-----------------------------------------
-export.c (stuff_fields)
---calls export.c (scan_target)
--------------------------------------------*/
+/* Translate the selected standardization symbols and definitions into standard_fields. */
 void stuff_fields( STAND_PARAM *stand )
 {
 	int fld ;
-	/*-- Translate the symbols and definitions of the standardization into
-		the standard_fields for output --*/
 	for (fld = 0 ;fld < NEEDHEAD ;fld++)
 	{
 		/*-- Fields that correspond one to one with the symbols --*/
@@ -192,13 +172,8 @@ void stuff_fields( STAND_PARAM *stand )
 	scan_unit_target( stand , NEEDHEAD+1 ) ;
 }
 
-//#ifndef BUILD_API
 
-/*---------------------------------------------------------------------
-export.c (send_fields_to_stream)
-uses BLANK_STRING
-2009-09-27 modify to display landmark fields
-----------------------------------------------------------------------*/
+/* Write standardized fields (or landmark fields when is_landmark is set) to dest_file or stdout. */
 #define STREAM_BUF_SIZE MAXSTRLEN
 void send_fields_to_stream( char **standard_fields , FILE *dest_file , int opt , int is_landmark)
 {
@@ -214,7 +189,7 @@ void send_fields_to_stream( char **standard_fields , FILE *dest_file , int opt ,
 			printf("%s\n",(is_landmark? landmark_record_start_tag[opt] : record_start_tag[opt])) ;
 		}
 	}
-	/*-- We want to rearrange so that unit and box come first --*/
+	/* Emit unit and box ahead of the remaining fields. */
 	for (output_order = 0; output_order < (NEEDHEAD + ORDER_DISPLACEMENT); output_order++)
 	{
 		char line_buf[STREAM_BUF_SIZE] ;
@@ -285,24 +260,15 @@ void send_fields_to_stream( char **standard_fields , FILE *dest_file , int opt ,
 	}
 }
 
-//#endif
 
-/*-----------------------------------------
-export.c (get_standard)
--- called by export.c (copy_standard)
--- calls get_definition_text , find_def_type
-uses MACRO BLANK_STRING
--------------------------------------------*/
 static char *get_standard(STAND_PARAM *stand ,int lex_pos, int output_sym)
 {
 	char *selected_standardization ;
 	DEF *best_def = stand->best_defs[lex_pos] ;
 	if ((output_sym == STREET) && find_def_type(best_def,ord_list,lengthof(ord_list)) && (best_def->Type == WORD))
 	{
-		/*-- <remarks> If the best definition is a streetname typed as a word, but also
-			including an ordinal type, then substitute the ordinal
-			standardization - however, the lexicon should take care of most
-			cases of this. </remarks> --*/
+		/* If the best definition is a streetname word that also has an ordinal
+		 * type, substitute the ordinal standardization. */
 
 		DEF *scan_def ;
 
@@ -320,43 +286,31 @@ static char *get_standard(STAND_PARAM *stand ,int lex_pos, int output_sym)
 		}
 	}
 
-	/*-- If it is in the lexicon, use the standardization there, otherwise
-		use the form that emerged from tokenization --*/
+	/* Use the lexicon standardization if present, otherwise the tokenized text. */
 
 	selected_standardization = get_definition_text(stand,lex_pos) ;
 	if ((output_sym == HOUSE) && (*selected_standardization == '0'))
 	{
-		/*-- Remove leading zeroes to simplify match comparisons
-			on the house number that use strings rather than integers -
-			we won't do this on zip codes. There may arise some need to
-			do it for unit and box numbers in the future. --*/
+		/* Strip leading zeroes from house numbers to simplify string match
+		 * comparisons; keep zip codes unchanged. */
 		char *zero_pointer ;
 		char *buffer_pointer = zero_pointer = selected_standardization ;
-		while ( *zero_pointer == '0' ) zero_pointer++ ; /*-- Move to first nonzero character --*/
-		while ( *zero_pointer != SENTINEL ) *buffer_pointer++ = *zero_pointer++ ; /*-- Move down in buffer --*/
-		/*-- Trim down all-zeroes to a single zero: if deleting all
-			the zeros leaves an empty buffer, put a zero back --*/
+		while ( *zero_pointer == '0' ) zero_pointer++ ;
+		while ( *zero_pointer != SENTINEL ) *buffer_pointer++ = *zero_pointer++ ;
+		/* Preserve a single '0' when all digits were zero. */
 		if ( buffer_pointer == selected_standardization ) *buffer_pointer++ = '0' ;
 		BLANK_STRING( buffer_pointer ) ;
 	}
 	return selected_standardization ;
 }
 
-/*-----------------------------------------
-export.c (scan_target )
--- calls export.c (copy_standard)
--- called by export.c (stuff_fields)
--------------------------------------------*/
 static void scan_target(STAND_PARAM *stand,SYMB sym , int dest)
 {
 	int i ;
 
 	int n = stand->LexNum ;
 	SYMB *output_syms = stand->best_output ;
-	/*-- <remarks> Probe the array of output symbols in the best output and find
-      the position of a matching symbol and send it to be copied to
-      the output string fields. The order of the words in each field
-      will therefore follow the order that they appear in the input </remarks> --*/
+	/* Copy matching output symbols in input order into dest. */
 	for (i = FIRST_LEX_POS;i < n;i++)
 	{
 		if (output_syms[i] == sym)
@@ -366,10 +320,6 @@ static void scan_target(STAND_PARAM *stand,SYMB sym , int dest)
 	}
 }
 
-/*-----------------------------------------
-export.c (scan_unit_target )
--- calls export.c (copy_standard)
--------------------------------------------*/
 static void scan_unit_target(STAND_PARAM *stand, int dest)
 {
 	int i ;

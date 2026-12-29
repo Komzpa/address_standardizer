@@ -26,7 +26,7 @@ typedef struct STANDARDIZER_s {
     ERR_PARAM *err_p;
 } STANDARDIZER;
 
-typedef struct STDADDR_s {  // define as required
+typedef struct STDADDR_s {
    char *building;
    char *house_num;
    char *predir;

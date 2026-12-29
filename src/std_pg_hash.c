@@ -17,7 +17,6 @@
 
 /* standardizer headers */
 #undef DEBUG
-//#define DEBUG 1
 #include "pagc_api.h"
 #include "pagc_std_api.h"
 #include "std_pg_hash.h"
@@ -329,9 +328,7 @@ AddToStdPortalCache(StdPortalCache *STDCache, char *lextab, char *gaztab, char *
                                               (Size)ALLOCSET_SMALL_INITSIZE,
                                               (Size)ALLOCSET_SMALL_MAXSIZE);
 
-	/* PgSQL comments suggest allocating callback in the context */
-	/* being managed, so that the callback object gets cleaned along with */
-	/* the context */
+	/* Allocate the reset callback in the context it manages so it is freed with it. */
 	callback = MemoryContextAlloc(STDMemoryContext, sizeof(MemoryContextCallback));
 	callback->arg = STDMemoryContext;
 	callback->func = StdCacheDelete;
@@ -399,7 +396,7 @@ GetStdPortalCache(FunctionCallInfo fcinfo)
             int i;
 
             DBG("Allocating STDCache for portal with STD MemoryContext (%p)", fcinfo->flinfo->fn_mcxt);
-            /* initial the cache items */
+            /* Initialize cache entries. */
             for (i=0; i<STD_CACHE_ITEMS; i++) {
                 STDCache->StdCache[i].lextab   = NULL;
                 STDCache->StdCache[i].gaztab   = NULL;
@@ -666,7 +663,9 @@ static int load_lex(LEXICON *lex, char *tab)
     char *sql;
 
     uint64 ntuples;
+#ifdef DEBUG
     uint64 total_tuples = 0;
+#endif
 
     lex_columns_t lex_columns = {.seq = -1, .word = -1, .stdword = -1, .token = -1};
 
@@ -706,7 +705,6 @@ static int load_lex(LEXICON *lex, char *tab)
     }
 
     while (moredata == TRUE) {
-        //DBG("calling SPI_cursor_fetch");
         SPI_cursor_fetch(SPIportal, TRUE, TUPLIMIT);
 
         if (SPI_tuptable == NULL) {
@@ -721,8 +719,9 @@ static int load_lex(LEXICON *lex, char *tab)
         }
 
         ntuples = SPI_processed;
-        //DBG("Reading edges: %i - %i", total_tuples, total_tuples+ntuples);
+#ifdef DEBUG
         total_tuples += ntuples;
+#endif
 
         if (ntuples > 0) {
             uint64 t;
@@ -742,9 +741,7 @@ static int load_lex(LEXICON *lex, char *tab)
                     return -1;
                 lex_add_entry(lex, seq, word, stdword, token);
             }
-            //DBG("calling SPI_freetuptable");
             SPI_freetuptable(tuptable);
-            //DBG("back from SPI_freetuptable");
         }
         else {
             moredata = FALSE;
@@ -755,9 +752,6 @@ static int load_lex(LEXICON *lex, char *tab)
     SET_TIME(t2);
     DBG("Time to read " UINT64_FORMAT " lexicon records: %.1f ms.", total_tuples,
         elapsed_ms(t1, t2));
-
-    (void) total_tuples; // avoid an unused variable warning.
-                         // must be after declaration to pet -Werror=declaration-after-statement
 
     return 0;
 }
@@ -809,7 +803,7 @@ static int load_rules(RULES *rules, char *tab)
         sql = psprintf("select rule from %s order by id", safe_tab);
     }
 
-    /* get the sql for the lexicon records and prepare the query */
+    /* Prepare the query for the rules table. */
     SPIplan = SPI_prepare(sql, 0, NULL);
     if (SPIplan == NULL) {
         elog(NOTICE, "load_rules: couldn't create query plan for the rule data via SPI (%s)", sql);
@@ -823,7 +817,6 @@ static int load_rules(RULES *rules, char *tab)
     }
 
     while (moredata == TRUE) {
-        //DBG("calling SPI_cursor_fetch");
         SPI_cursor_fetch(SPIportal, TRUE, TUPLIMIT);
 
         if (SPI_tuptable == NULL) {
@@ -838,7 +831,6 @@ static int load_rules(RULES *rules, char *tab)
         }
 
         ntuples = SPI_processed;
-        //DBG("Reading edges: %i - %i", total_tuples, total_tuples+ntuples);
 
         if (ntuples > 0) {
             uint64 t;
@@ -862,9 +854,7 @@ static int load_rules(RULES *rules, char *tab)
                     return -1;
                 }
             }
-            //DBG("calling SPI_freetuptable");
             SPI_freetuptable(tuptable);
-            //DBG("back from SPI_freetuptable");
         }
         else {
             moredata = FALSE;
@@ -884,8 +874,6 @@ static int load_rules(RULES *rules, char *tab)
     DBG("Time to read " UINT64_FORMAT " rule records: %.1f ms.", total_tuples,
         elapsed_ms(t1, t2));
 
-    (void) total_tuples; // avoid an unused variable warning.
-                         // must be after declaration to pet -Werror=declaration-after-statement
     return 0;
 }
 

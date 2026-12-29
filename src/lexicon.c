@@ -18,10 +18,8 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 */
-/* For pagc-0.4.2 : last revised 2012-05-23 */
 
 #undef DEBUG
-//#define DEBUG
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -30,8 +28,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include <ctype.h>
 #include "pagc_api.h"
 
-/* -- Hash table size should be a prime number -- */
-/* 5581, 5953, 6337, 6733, 7561, 7993, 8893, 10333, 10837, 11353, 12421, 12973, 13537, 15913, 18481  */
+/* Hash table size should be prime. */
 #define LEXICON_HTABSIZE 7561
 
 #ifdef BUILD_API
@@ -52,14 +49,6 @@ static int append_new_def( ERR_PARAM *, ENTRY * , SYMB , char * , int ) ;
 static unsigned elf_hash( char * ) ;
 
 #ifdef BUILD_API
-
-/*
-typedef struct LEXICON_s {
-    ENTRY **hash_table;
-    ERR_PARAM *err_p;
-} LEXICON;
-
-*/
 
 LEXICON *lex_init(ERR_PARAM *err_p)
 {
@@ -98,19 +87,10 @@ void lex_free(LEXICON *lex)
 
 #else
 
-/* ---------------------------------------------------------------------
-lexicon.c (create_lexicon) -
-read the lexicon file into memory, chaining off a hash table
-returns a pointer to the hash table, or NULL if error.
-called by standard.l (init_stand_process)
-calls util.c (open_aux_file) lexicon.c (read_lexicon, create_hash_table)
-stdio.h (fclose)
------------------------------------------------------------------------*/
+/* Load lexicon and optional gazetteer files into a hash table; returns NULL on error. */
 ENTRY **create_lexicon( PAGC_GLOBAL *glo_p ,
                         const char *lex_name ,
                         const char *gaz_name ) {
-   /* -- called by init_stand_process to read in the Lexicon and set up the
-      definitions in memory for hash table access -- */
    FILE *gaz_file ,
         *dict_file ;
    ENTRY **hash_table ;
@@ -118,7 +98,6 @@ ENTRY **create_lexicon( PAGC_GLOBAL *glo_p ,
    if ( (hash_table = create_hash_table( glo_p -> process_errors ) ) == NULL ) {
        return NULL ;
    }
-   /* 2009-08-13 : support multiple lexicons */
    if ( gaz_name != NULL ) {
       if ( ( gaz_file = open_aux_file( glo_p ,
                                        gaz_name ) ) == NULL )
@@ -145,14 +124,7 @@ ENTRY **create_lexicon( PAGC_GLOBAL *glo_p ,
    return hash_table ;
 }
 
-/* ----------------------------------------------------
-lexicon.c (read_lexicon) -
-called by lexicon.c (create_lexicon) for each file
-calls convert_field, add_dict_entry
-returns FALSE if error encountered
-stdio.h (fgets,feof,sscanf)
-uses macro BLANK_STRING
--------------------------------------------------------*/
+/* Read CSV entries from CFile into hash_table; returns FALSE on error. */
 static int read_lexicon( ERR_PARAM *err_p ,
                          ENTRY **hash_table ,
                          FILE *CFile ) {
@@ -165,20 +137,17 @@ static int read_lexicon( ERR_PARAM *err_p ,
    char *next_str ;
 
    while ( !feof( CFile ) ) {
-      /* -- read in each line of the csv file and add to hash table -- */
       BLANK_STRING(record_buffer) ;
       fgets( record_buffer ,
              MAXSTRLEN ,
              CFile ) ;
 
 #ifdef SEW_NOT_SURE_IF_WE_NEED_THIS
-      /* -- check for and skip over blank lines -- */
+      /* Skip blank lines. */
       if (strspn(record_buffer, " \t\r\n") == strlen(record_buffer))
          continue;
 #endif
 
-      /* -- comma-separated values are handled only as well as necessary
-         in the present context -- */
       if ( ( next_str =
                 convert_field( num_str ,
                                record_buffer ) ) == NULL ) {
@@ -208,12 +177,7 @@ static int read_lexicon( ERR_PARAM *err_p ,
    return TRUE ;
 }
 
-/* ----------------------------------------------------
-lexicon.c (convert_field)
-called by lexicon.c (read_lexicon)
-ctype.h (isspace)
-uses macro BLANK_STRING
--------------------------------------------------------*/
+/* Extract the next CSV field from inp into buf, returning the rest or NULL. */
 static char *convert_field( char *buf ,
                             char *inp ) {
    char c ;
@@ -221,20 +185,19 @@ static char *convert_field( char *buf ,
    char *s = inp ;
 
    BLANK_STRING(d) ;
-   /* -- space at the beginning of a line will stop the read -- */
+   /* Leading whitespace terminates reading. */
    if ( isspace( *s ) )
       return NULL ;
    while ( ( c = *s++ ) != SENTINEL ) {
       if ( c == '\"' ||
            c == '\r' )
-         continue ; /* -- ignore quotes and carriage returns -- */
-      /* -- zero terminate field and record delimiters -- */
+         continue ; /* Ignore quotes and carriage returns. */
       if ( c == '\n' ||
            c == ',' ) {
           BLANK_STRING(d) ;
           return s ;
       }
-      *d++ = c ; /* -- copy it -- */
+      *d++ = c ;
    }
    return NULL ;
 }
@@ -276,17 +239,11 @@ void destroy_def_list(DEF *def)
    }
 }
 
-/* ----------------------------------------------------
-lexicon.c (find_entry)
-called by lexicon.c (add_dict_entry)
-calls lexicon.c (calc_hash)
-string.h (strcmp)
--------------------------------------------------------*/
+/* Look up lookup_str in hash_table, returning the entry or NULL. */
 ENTRY *find_entry(ENTRY **hash_table,char *lookup_str)
 {
-	/* -- called to create a lexeme -- */
 	ENTRY *entry ;
-	unsigned hash_index ; /* -- 2006-11-20 : to return hash table pointer -- */
+	unsigned hash_index ;
 
 	hash_index = calc_hash(lookup_str) ;
 	for (entry = hash_table[hash_index] ; entry != NULL ; entry = entry->Next)
@@ -300,10 +257,6 @@ ENTRY *find_entry(ENTRY **hash_table,char *lookup_str)
 }
 
 #define US sizeof( unsigned )
-/* ----------------------------------------------------
-lexicon.c (elf_hash)
-called by lexicon.c (calc_hash)
--------------------------------------------------------*/
 static unsigned elf_hash( char *key_str ) {
   unsigned h ;
   unsigned g ;
@@ -321,12 +274,6 @@ static unsigned elf_hash( char *key_str ) {
   return h ;
 }
 
-
-/* ----------------------------------------------------
-lexicon.c (calc_hash)
-called by lexicon.c (find_entry, add_dict_entry)
-calls lexicon.c (elf_hash)
--------------------------------------------------------*/
 
 static unsigned calc_hash( char *key_str ) {
   unsigned h ;
@@ -370,13 +317,7 @@ static int add_dict_entry(ERR_PARAM *err_p, ENTRY **hash_table, char *lookup_str
    return entry->DefList ? TRUE : ERR_FAIL;
 }
 
-/* ----------------------------------------------------
-lexicon.c (append_new_def)
-called by lexicon.c (add_dict_entry)
-calls lexicon.c (create_def)
-returns FALSE if entry is already there
-returns ERR_FAIL on allocation error
--------------------------------------------------------*/
+/* Append a definition to E; returns FALSE if type t already exists or ERR_FAIL on OOM. */
 static int append_new_def( ERR_PARAM *err_p ,
                            ENTRY *E ,
                            SYMB t ,
@@ -390,7 +331,7 @@ static int append_new_def( ERR_PARAM *err_p ,
          cd != NULL ;
          cd = cd -> Next ) {
       pd = cd ;
-      /* -- avoid duplication except for local entries -- */
+      /* Avoid duplicate definitions for the same input symbol type. */
       if ( cd -> Type == t ) {
          return FALSE ;
       }
@@ -427,10 +368,7 @@ DEF *create_def(SYMB token, char *standard_str, int order, int is_default,
    return def;
 }
 
-/*--------------------------------------------------------------------
-lexicon.c (print_lexicon)
-Print the lexicon for debugging.
---------------------------------------------------------------------*/
+/* Print the lexicon for debugging. */
 pg_attribute_unused() static void print_lexicon( ENTRY ** hash_table )
 {
     unsigned i;

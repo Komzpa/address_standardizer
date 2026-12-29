@@ -17,7 +17,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 */
 
-/* For pagc-0.4.0 : last revised 2010-11-08 */
 
 
 #ifndef PAGC_COM_H
@@ -29,7 +28,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 #define PATHNAME_LEN 1024
 #endif
 
-/* -- 2006-04-25 : structure added to index arc endpoints -- */
+/* Index structure for arc endpoints. */
 typedef struct pagc_point {
    double X ;
    double Y ;

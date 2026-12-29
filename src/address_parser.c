@@ -11,7 +11,6 @@
 #include <string.h>
 
 #undef DEBUG
-//#define DEBUG 1
 
 #ifdef DEBUG
 #define DBG(format, arg...)                     \
@@ -104,7 +103,7 @@ Datum parse_address(PG_FUNCTION_ARGS)
     DBG("calling HeapTupleGetDatum");
     result = HeapTupleGetDatum(tuple);
 
-    /* clean up (this is not really necessary */
+    /* Release the heap-allocated state hash table. */
     DBG("freeing values, hash, and paddr");
     free_state_hash(stH);
 

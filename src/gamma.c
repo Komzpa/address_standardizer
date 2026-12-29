@@ -14,10 +14,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 */
-/* For pagc-0.4.0 : last revised 2010-11-01 */
 
 #undef DEBUG
-//#define DEBUG
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -41,12 +39,8 @@ static double load_value[ NUMBER_OF_WEIGHTS ] = {
    0.7 , 0.75 , 0.8 , 0.825 , 0.85 ,
    0.9 , 0.95 , 1.00 } ;
 
-/*---------------------------------------------------------------------------
-gamma.c (refresh_transducer)
-called by analyze.c (prepare_target_pattern)
-The registry of matching keywords is regenerated with the use of the
-precomputed Gamma function, Output Links and the current target.
-----------------------------------------------------------------------------*/
+/* Regenerate the registry of matching keywords from the precomputed
+ * Gamma function, output links, and the current target. */
 void refresh_transducer( NODE *r ,
                          const SYMB *S ,
                          NODE **gamma_function ) {
@@ -62,10 +56,6 @@ void refresh_transducer( NODE *r ,
    }
 }
 
-/*---------------------------------------------------------------------------
-gamma.c (is_input_symbol)
-called by gamma.c (create_rules)
-----------------------------------------------------------------------------*/
 int is_input_symbol( SYMB sym ) {
 
    if ( sym >= MAXINSYM ||
@@ -74,10 +64,6 @@ int is_input_symbol( SYMB sym ) {
    return TRUE ;
 }
 
-/*---------------------------------------------------------------------------
-gamma.c (is_output_symbol)
-called by gamma.c (create_rules)
-----------------------------------------------------------------------------*/
 int is_output_symbol( SYMB sym ) {
    if ( sym > MAXOUTSYM ||
         sym < 0 )
@@ -468,17 +454,13 @@ static int initialize_link(ERR_PARAM *err_p, KW ***links, NODE node) {
    return links[node] != NULL;
 }
 
-/*---------------------------------------------------------------------------
-gamma.c (classify_link)
-called by gamma.c (create_rules)
-----------------------------------------------------------------------------*/
-static void classify_link( KW ***o_l , /* -- 2006-11-02 : arg -- */
+/* Classify rule keyword k into output link table o_l by clause type c. */
+static void classify_link( KW ***o_l ,
                            KW *k ,
                            NODE u ,
                            SYMB w ,
                            SYMB c ) {
 
-   /* -- classification by clause type -- */
    KW * last_key ;
    KW * penult ;
 
@@ -486,31 +468,26 @@ static void classify_link( KW ***o_l , /* -- 2006-11-02 : arg -- */
    k -> best = 0 ;
    k -> Type = c ;
    k -> Weight = w ;
-   last_key = o_l[ u ][ c ] ; /* -- 2006-11-02 : arg -- */
+   last_key = o_l[ u ][ c ] ;
    if ( last_key == NULL ) {
-      o_l[ u ][ c ] = k ; /* -- 2006-11-02 : arg -- */
+      o_l[ u ][ c ] = k ;
 
    } else {
-      /* -- if the same input symbols are used... -- */
+      /* Preserve insertion order when rules share the same input symbols. */
       while ( ( penult = last_key -> OutputNext ) != NULL )
           last_key = penult ;
       last_key -> OutputNext = k ;
    }
-   /* -- initialize in anticipation of failure extensions -- */
+   /* Terminate chain before failure-link extensions are appended. */
    k -> OutputNext = NULL ;
 
 }
 
-/*---------------------------------------------------------------------------
-gamma.c (add_failure_linkage)
-called by gamma.c (precompute_gamma_function)
-----------------------------------------------------------------------------*/
+/* Append failure-node (x) output keys for each class to the end of u's chain;
+ * longer matches on u stay ahead of shorter suffix matches on x. */
 static void add_failure_linkage( KW ***o_l ,
                                  NODE x ,
                                  NODE u ) {
-   /* -- called by precompute_gamma_function
-      -- x is the node in the failure function of the node u
-      -- classification by clause type -- */
    KW *k ;
    KW *fk ;
    int cl ;
@@ -518,18 +495,12 @@ static void add_failure_linkage( KW ***o_l ,
    for ( cl = 0 ;
          cl < MAX_CL ;
          cl++ ) {
-      /* -- append the failure keys for each class to the end of the
-         appropriate chain -- */
       fk = o_l[ x ][ cl ] ;
       k = o_l[ u ][ cl ] ;
       if ( k == NULL ) {
          o_l[ u ][ cl ] = fk ;
       } else {
-         /* -- since the chain will be already null-terminated, we only find
-            the end of the chain if fk is non-null -- */
          if ( fk != NULL ) {
-            /* -- append to the end of the list and make sure that the longer
-               lengths go first - this is probably redundant. -- */
             while ( k -> OutputNext != NULL ) {
                k = k -> OutputNext ;
             }
@@ -612,10 +583,6 @@ static const char *rule_type_names[] = {
    "MACRO" , "MICRO" , "ARC" , "CIVIC" , "EXTRA"
 } ;
 
-/* =========================================
-gamma.c (output_rule_statistics)
-stdio.h (printf,fprintf,fflush,fclose)
-===========================================*/
 #ifdef BUILD_API
 int output_rule_statistics( RULE_PARAM *r_p, ERR_PARAM *err_p ) {
 #else

@@ -1,5 +1,5 @@
 /*
- * parseaddres.c - utility to crack a string into address, city st zip
+ * parseaddress-api.c - utility to crack a string into address, city st zip
  *
  * Copyright 2006 Stephen Woodbridge
  * Copyright 2026 Darafei Praliaskouski <me@komzpa.net>
@@ -30,7 +30,6 @@
 #include "parseaddress-api.h"
 
 #undef DEBUG
-// #define DEBUG 1
 
 #ifdef DEBUG
 #define DBG(format, arg...) elog(NOTICE, format, ##arg)
@@ -364,7 +363,7 @@ match(const char *pattern, const char *s, int *ovect, int options)
     if (rc < 0)
         return rc;
     if (!rc)
-        rc = OVECPAIRS; // more matches than ovect can hold
+        rc = OVECPAIRS; /* more matches than ovector can hold */
 
     return rc;
 }
@@ -392,14 +391,14 @@ match(const char *pattern, const char *s, int *ovect, int options)
     rc = pcre2_match(re, (PCRE2_SPTR8)s, length, 0, 0, match_data, NULL);
 
     if (rc < 0)
-    { // no match or error
+    { /* no match or error */
         pcre2_code_free(re);
         pcre2_match_data_free(match_data);
         return rc;
     }
 
     if (!rc)
-    { // more matches than ovect can hold
+    { /* more matches than ovector can hold */
         rc = OVECPAIRS;
     }
 
@@ -572,12 +571,11 @@ parseaddress(HHash *stH, char *s, int *reterr)
             return NULL;
         }
 
-        /* check if it a Canadian Province */
+        /* Check for a Canadian province. */
         rc = match(canada_province_regex, ret->st, ovect, PARSE_CASELESS);
         if (rc > 0 && !explicit_country)
         {
             strcpy(ret->cc, "CA");
-            // if (ret->cc) printf("  CC: %s\n", ret->cc);
         }
     }
 
@@ -606,9 +604,9 @@ parseaddress(HHash *stH, char *s, int *reterr)
      * and a trailing letter might be [NSEW] which predir can also be
      *
      * So it is ambiguous whether a directional between street and city
-     * belongs to which component. Further since the the street and the city
+     * belongs to which component. Further since the street and the city
      * are both just a string of arbitrary words, it is difficult if not
-     * impossible to determine if an give word belongs to sone side or the
+     * impossible to determine if a given word belongs to one side or the
      * other.
      *
      * So for the best results users should include a comma after the street.
@@ -617,7 +615,7 @@ parseaddress(HHash *stH, char *s, int *reterr)
      *   1. look for a comma and assume this is the separator
      *   2. if we can find a state specific regex try that
      *   3. else loop through an array of possible regex patterns
-     *   4. fail and assume there is not city
+     *   4. fail and assume there is no city
      */
 
     /* look for a comma */
@@ -643,7 +641,7 @@ parseaddress(HHash *stH, char *s, int *reterr)
     DBG("Checked for state-city: %d", rc);
     if (rc <= 0)
     {
-        /* run through the regx's and see if we get a match */
+        /* Try the remaining city regex patterns. */
         for (int i = 0; i < nreg; i++)
         {
             rc = match(t_regx[i], s, ovect, 0);
@@ -661,17 +659,14 @@ parseaddress(HHash *stH, char *s, int *reterr)
         /* we have a match so process it */
         ret->city = (char *)palloc0((ovect[3] - ovect[2] + 1) * sizeof(char));
         strncpy(ret->city, s + ovect[2], ovect[3] - ovect[2]);
-        /* truncate the state/province off the string */
+        /* Truncate the matched city off the string. */
         *(s + ovect[2]) = '\0';
     }
 
     /* clean trailing punctuation */
     clean_trailing_punct(s);
 
-    /* check for [@] that would indicate a intersection */
-    /* -- 2010-12-11 : per Nancy R. we are using @ to indicate an intersection
-       ampersand is used in both street names and landmarks so it is highly
-       ambiguous -- */
+    /* Use '@' to mark an intersection; '&' is ambiguous in street names and landmarks. */
     rc = match("^([^@]+)\\s*[@]\\s*([^@]+)$", s, ovect, 0);
     if (rc >= 3)
     {
@@ -856,7 +851,6 @@ load_state_hash(HHash *stH)
         return 1001;
     for (int i = 0; i < cnt; i++)
     {
-        // DBG("load_hash i=%d", i);
         key = words[i][0];
         val = words[i][1];
         hash_set(stH, key, (void *)val);
@@ -870,7 +864,6 @@ load_state_hash(HHash *stH)
 void
 free_state_hash(HHash *stH)
 {
-// #if 0
 #ifdef USE_HSEARCH
     if (stH)
         hdestroy_r(stH);
@@ -878,5 +871,4 @@ free_state_hash(HHash *stH)
     if (stH)
         hash_free(stH);
 #endif
-    // #endif
 }
