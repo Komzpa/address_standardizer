@@ -44,10 +44,8 @@ bounded_lex_count(const STAND_PARAM *stand)
 	return Min(Max(stand->LexNum, FIRST_LEX_POS), MAXLEX - 1);
 }
 
-/* ------------------------------------------------------------
-A lookup string with a particular standardization is prevented
-   from becoming associated with a particular output symbol
-------------------------------------------------------------- */
+/* A lookup string with a particular standardization is prevented
+   from becoming associated with a particular output symbol */
 typedef struct def_blocker
 {
    char *lookup ;
@@ -58,22 +56,20 @@ typedef struct def_blocker
 
 #define NUM_DEF_BLOCKERS 2
 
-/* ---------------------------------------------------------------
-When adding to this list, increment NUM_DEF_BLOCKERS for each new
+/* When adding to this list, increment NUM_DEF_BLOCKERS for each new
    entry. This list blocks the use of the lookup string (first entry)
    as the standardization (second entry) as an output symbol (third)
    binding to the definition (fourth entry). The fourth entry is
    added at initialization after the lexicon is read into memory.
    Thus ST is blocked as STREET as a pretype. This occurs if the
-   rule attempts to move ST (as SAINT) left from STREET into PRETYP.
----------------------------------------------------------------- */
+   rule attempts to move ST (as SAINT) left from STREET into PRETYP. */
 static DEF_BLOCKER def_block_table[NUM_DEF_BLOCKERS] =
 {
    {"ST", "STREET", PRETYP, NULL } ,
    {"ST", "STREET", CITY, NULL }
 } ;
 
-/* -- local prototypes -- */
+/* local prototypes */
 
 static int check_def_block( STAND_PARAM * , int ) ;
 static void delete_stz( STZ_PARAM * , int ) ;
@@ -121,7 +117,7 @@ static int tran_table[MAX_CL][MAX_CL] = {
    { FAIL, FAIL, FAIL, FAIL, EXIT }
 } ;
 
-/* -- skew weights for each rule class -- */
+/* skew weights for each rule class */
 static double weight_table[MAX_CL] =
 {
   1.0, 0.95, 0.95, 0.8 , 0.85
@@ -266,13 +262,13 @@ int get_next_stz( STAND_PARAM *stand , int request_stz_in )
 	{
 		if ((( stz_info->stz_list_size - 1 ) < request_stz ) || ( stz_info->last_stz_output == request_stz ))
 		{
-			/*-- Indicate that this is the last one : don't call
-				get_next_stz with 0 unless you want a FALSE --*/
+			/* Indicate that this is the last one : don't call
+				get_next_stz with 0 unless you want a FALSE */
 			return FALSE ;
 		}
-		/*-- Delete standardizations that contain blocked definitions --*/
+		/* Delete standardizations that contain blocked definitions */
 		while (check_def_block(stand, request_stz) && stz_info->stz_list_size > request_stz) ;
-		/*-- Have we reached the end of the list? --*/
+		/* Have we reached the end of the list? */
 		if ( stz_info->stz_list_size == request_stz )
 		{
 			return FALSE ;
@@ -292,7 +288,7 @@ int get_next_stz( STAND_PARAM *stand , int request_stz_in )
 	{
 		request_stz = FIRST_STZ ;
 	}
-	/*-- Reload the best defs and output from the new stz --*/
+	/* Reload the best defs and output from the new stz */
 	cur_stz = stz_info->stz_array[request_stz] ;
 	for ( i = FIRST_LEX_POS ; i < n ; i++ )
 	{
@@ -301,13 +297,11 @@ int get_next_stz( STAND_PARAM *stand , int request_stz_in )
 	}
 	best_defs[i] = NULL ;
 	best_output[i] = FAIL ;
-	/* -------------------------------------------------------------------
-		Because this function is called with values greater than 0 only to
-		redo a MICRO
-	-------------------------------------------------------------------- */
+	/*		Because this function is called with values greater than 0 only to
+		redo a MICRO */
 	if (request_stz > FIRST_STZ || request_stz_in == FAIL)
 	{
-		/*-- LEFT : just MICRO here --*/
+		/* LEFT : just MICRO here */
 		init_output_fields(stand,LEFT) ;
 		stuff_fields( stand ) ;
 	}
@@ -345,19 +339,18 @@ static void delete_stz( STZ_PARAM *stz_info , int request_stz )
     STZ **stz_list ;
     STZ *stz_ptr ;
 
-	stz_info->stz_list_size -- ; /* -- change list count for deletion -- */
+	stz_info->stz_list_size -- ; /* change list count for deletion */
 	n = stz_info->stz_list_size ;
 	stz_list = stz_info->stz_array ;
 
-	/*-- last on list? - it just becomes inactive --*/
+	/* last on list? - it just becomes inactive */
 	if ( request_stz == stz_info->stz_list_size )
 	{
 		return ;
 	}
-	/*-- we don't want to lose this pointer --*/
+	/* we don't want to lose this pointer */
 	stz_ptr = stz_list[request_stz] ;
-	/* ----------------------------------------------------------
-		move the rest of the list down to eliminate the duplicate.
+	/*		move the rest of the list down to eliminate the duplicate.
 		The replacement entry will become the new, requested stz
 
 		if there are, for instance, n stz pointers active, stz_list_size
@@ -367,24 +360,21 @@ static void delete_stz( STZ_PARAM *stz_info , int request_stz )
 		the nth is moved into n-1. So, in order not to lose the pointer,
 		the deleted stz goes into the vacated nth spot
 		 0       req       n-1  n  inactive  MAX_STZ - 1
-		[ ] [ ] [ ] ...   [ ] [ ] [ ] ...   [ ]
-	----------------------------------------------------------- */
+		[ ] [ ] [ ] ...   [ ] [ ] [ ] ...   [ ] */
 	for ( i = request_stz ; i < n ; i ++ )
 	{
 		stz_list[i] = stz_list[i+1] ;
 	}
-	/* -- save the pointer, now inactive, for reuse -- */
+	/* save the pointer, now inactive, for reuse */
 	stz_list[n] = stz_ptr ;
 }
 
 static int delete_duplicate_stz(STZ_PARAM *stz_info, int request_stz)
 {
-	/* ---------------------------------------------------------------------
-      if the requested_stz is identical to any earlier ones on the list,
+	/*      if the requested_stz is identical to any earlier ones on the list,
       both for definition and output symbol, or if it contains a blocked
       definition , eliminate this entry and move the rest of the list down
-      one. Return TRUE if this happens, otherwise FALSE
-	  -----------------------------------------------------------------------*/
+      one. Return TRUE if this happens, otherwise FALSE */
 
 	STZ **list = stz_info->stz_array;
 	const STZ *current = list[request_stz];
@@ -442,15 +432,15 @@ static int evaluate_micro_l( STAND_PARAM *stand )
 	default :
 		return FALSE ;
 	}
-	/* -- read the symbols from the definitions into the lex_sym array -- */
+	/* read the symbols from the definitions into the lex_sym array */
 	for (i = FIRST_LEX_POS ; i < n ; i++)
 	{
 		int j ;
 		DEF *def ;
 		orig_pos[i] = i ; /* we won't use compression here */
-		sym_sel[i] = 0 ; /* -- start at 0 for each Lexeme -- */
-		/* -- walk the def chain, counting the symbs and putting them
-		into the array -- */
+		sym_sel[i] = 0 ; /* start at 0 for each Lexeme */
+		/* walk the def chain, counting the symbs and putting them
+		into the array */
 		for (j = 0, def = lexemes[i].DefList; def != NULL; def = def->Next, j++)
 		{
 			if (j >= MAXDEF)
@@ -462,8 +452,8 @@ static int evaluate_micro_l( STAND_PARAM *stand )
 		}
 		num_defs[i] = j ;
 	}
-	/*-- Now go through all the compositions, looking for those consisting
-		only of unduplicated defs --*/
+	/* Now go through all the compositions, looking for those consisting
+		only of unduplicated defs */
 	do
 	{
 		int marked ;
@@ -484,7 +474,7 @@ static int evaluate_micro_l( STAND_PARAM *stand )
 		default_seg_val(sym_sel, n, stand->stz_info->segs, FALSE, output_field, seg_score) ;
 		force_deposit(stand, ( n - 1)) ;
 	} while ( select_next_composition(stand)) ;
-	return get_next_stz(stand, FIRST_STZ) ; /* -- in case nothing was found -- */
+	return get_next_stz(stand, FIRST_STZ) ; /* in case nothing was found */
 }
 
 
@@ -517,7 +507,7 @@ int evaluator(STAND_PARAM *stand)
 	{
 		if (!first_composition(stand))
 			return FALSE ;
-		/* -- cycle through all the possible compositions -- */
+		/* cycle through all the possible compositions */
 		do
 		{
 			int target_len ;
@@ -528,11 +518,9 @@ int evaluator(STAND_PARAM *stand)
 			{
 				continue ;
 			}
-			/* --------------------------------------------------------------
-            We don't need to build a clause tree for each composition for
+			/*            We don't need to build a clause tree for each composition for
             MICRO_B and MACRO start states since we only want one
-            segment.
-			----------------------------------------------------------------*/
+            segment. */
 			switch (state)
 			{
             case MACRO :
@@ -548,11 +536,9 @@ int evaluator(STAND_PARAM *stand)
 			default :
 				scan_clause_tree(stand, state, target_len) ;
 			}
-			/* ----------------------------------------------------------------
-            If we don't check the list size, we may be checking the score
+			/*            If we don't check the list size, we may be checking the score
             of some previous result in the case where no standardization is
-            found
-			----------------------------------------------------------------- */
+            found */
 			if ((stz_info->stz_list_size > FIRST_STZ) && (!stand->analyze_complete) && (stz_info->stz_array[FIRST_STZ]->score >= load_value[EXCELLENT]))
 			{
 				break ;
@@ -562,7 +548,7 @@ int evaluator(STAND_PARAM *stand)
 		{
 			break ;
 		}
-		/* -- force a segment -- */
+		/* force a segment */
 		if (state == MICRO_B)
 		{
 			force_arc_clause(stand) ;
@@ -584,8 +570,8 @@ int evaluator(STAND_PARAM *stand)
 			break ;
 		}
 		state = EXIT ;
-	} /*-- end of while TRUE --*/
-	return get_next_stz(stand, FIRST_STZ) ; /* -- in case nothing was found -- */
+	} /* end of while TRUE */
+	return get_next_stz(stand, FIRST_STZ) ; /* in case nothing was found */
 }
 
 
@@ -632,32 +618,28 @@ static int prepare_target_pattern(STAND_PARAM *stand)
 	for (lex_pos = FIRST_LEX_POS; lex_pos < n; lex_pos++)
 	{
 		SYMB in_symb = stand->comp_lex_sym[lex_pos][sym_sel[lex_pos]] ;
-		/* ------------------------------------------------------------
-			compress multiple words and stopwords - the idea is that
+		/*			compress multiple words and stopwords - the idea is that
 			any combination of LEFT and RIGHT compression tokens (words
-			and stopwords, compress as a single word
-		------------------------------------------------------------- */
+			and stopwords, compress as a single word */
 		if ( !need_compression( stand , in_symb , lex_pos , target_pos ))
 		{
-			/* ---------------------------------------------------------
-            If no compression, associate this lex_pos with the
+			/*            If no compression, associate this lex_pos with the
             target_pos, put the symbol into the target and increment
             the target_pos. Otherwise, keep the same target_pos and
-            discard symbol
-			---------------------------------------------------------- */
+            discard symbol */
 			orig_pos[lex_pos] = target_pos ;
 			p_target[target_pos++] = in_symb ;
 		}
 	}
-	/*-- Terminate symb lists --*/
+	/* Terminate symb lists */
 	p_target[target_pos] = FAIL ;
-	/*-- But suppose we only have one symbol, and it is a stopword --*/
+	/* But suppose we only have one symbol, and it is a stopword */
 	if ( target_pos > TARG_START )
 	{
-		/*-- Set up the Aho-Corasick registry of output links --*/
+		/* Set up the Aho-Corasick registry of output links */
 		refresh_transducer( stand->registry , p_target , g_function ) ;
 	}
-	return target_pos ; /* -- return cardinal number of target symbols -- */
+	return target_pos ; /* return cardinal number of target symbols */
 }
 
 static int no_break( STAND_PARAM *stand , int n )
@@ -672,60 +654,56 @@ static int no_break( STAND_PARAM *stand , int n )
 
 static int do_left_combine( STAND_PARAM *stand , int lex_pos , int target_pos )
 {
-	/*-- A LEFT_COMPRESS left compresses only if a LEFT_COMPRESS there to
-		combine with --*/
+	/* A LEFT_COMPRESS left compresses only if a LEFT_COMPRESS there to
+		combine with */
 	if (( target_pos == TARG_START ) || ( stand->target[target_pos - 1] != LEFT_COMPRESS ))
 	{
-		/*-- A RIGHT_COMPRESS also returns FALSE if it is at the start or
+		/* A RIGHT_COMPRESS also returns FALSE if it is at the start or
 			if the previous token isn't a LEFT_COMPRESS. need_compression will
-			deal with this --*/
+			deal with this */
 		return FALSE ;
 	}
-	/*-- A break in the lex sequence suggests these two words don't
-		belong together --*/
+	/* A break in the lex sequence suggests these two words don't
+		belong together */
 	if ( !no_break( stand , lex_pos - 1 ))
 	{
 		return FALSE ;
 	}
-	/*-- Okay, left compress it by giving it the same target position as the
-		previous symbol --*/
-	stand->orig_str_pos[lex_pos] = target_pos - 1 ; /* -- need to associate lex_pos
-                            and target_pos for later decompression --*/
-	return TRUE ; /*-- Indicate compression was done --*/
+	/* Okay, left compress it by giving it the same target position as the
+		previous symbol */
+	stand->orig_str_pos[lex_pos] = target_pos - 1 ; /* need to associate lex_pos
+                            and target_pos for later decompression */
+	return TRUE ; /* Indicate compression was done */
 }
 
 
 static int need_compression( STAND_PARAM *stand , SYMB a , int lex_pos , int target_pos )
 {
-	/*-- No stopwords are accepted, no matter what --*/
+	/* No stopwords are accepted, no matter what */
 	if ( a == RIGHT_COMPRESS )
 	{
-		/*-- Does it combine with the last target symbol or the next? --*/
+		/* Does it combine with the last target symbol or the next? */
 		if ( !do_left_combine( stand , lex_pos , target_pos ))
 		{
-			/* ---------------------------------------------------------------
-            do a right combine by giving it the next position. Note that
+			/*            do a right combine by giving it the next position. Note that
             this allows the possibility of a STOPWORD with combining with
             TYPE or DIR tokens, but this is what we want in cases like EL
             CAMINO RD -- a RIGHT_COMPRESS may stray into the wrong field --
-            deal with this when decompressing
-			---------------------------------------------------------------- */
-			stand->orig_str_pos[lex_pos] = target_pos ; /* -- target_pos does not
-                                              advance if returning TRUE --*/
+            deal with this when decompressing */
+			stand->orig_str_pos[lex_pos] = target_pos ; /* target_pos does not
+                                              advance if returning TRUE */
 		}
 		return TRUE ;
 	}
-	/* -----------------------------------------------------------------------
-	everything that isn't a WORD must be accepted - we don't want to
+	/*	everything that isn't a WORD must be accepted - we don't want to
 	combine words that are used in parsing, - two direction words, for
 	instance, one of which may be used as part of a street name, the other
-	perhaps as a suffix direction.
-	-------------------------------------------------------------------------*/
+	perhaps as a suffix direction. */
 	if ( a != LEFT_COMPRESS )
 	{
 		return FALSE ;
 	}
-	/*-- compress the WORD --*/
+	/* compress the WORD */
 	return do_left_combine(stand, lex_pos, target_pos) ;
 }
 
@@ -736,10 +714,10 @@ static void scan_clause_tree(STAND_PARAM *stand,int start_state,int start_pos)
 	RULE_PARAM *rules = stand->rules ;
 	KW ***output_link = rules->output_link ;
 	SEG *segments = stand->stz_info->segs ;
-	double sum = 0.00 ; /* -- running total for score calculation --*/
-	int pos = start_pos ; /* -- one beyond the last symbol -- */
-	int state = start_state ; /* --for the tran_table -- */
-	int depth = START_DEPTH ; /* --how deep in the clause tree -- */
+	double sum = 0.00 ; /* running total for score calculation */
+	int pos = start_pos ; /* one beyond the last symbol */
+	int state = start_state ; /* for the tran_table */
+	int depth = START_DEPTH ; /* how deep in the clause tree */
 	int cl = 0 ;
 	KW *keyw = NULL ;
 
@@ -753,19 +731,19 @@ static void scan_clause_tree(STAND_PARAM *stand,int start_state,int start_pos)
 			check_for_interrupts();
 			if (keyw == NULL)
 			{
-				/*-- when we're out of keys for this class, get next class --*/
+				/* when we're out of keys for this class, get next class */
 				if (++cl == MAX_CL)
 				{
-					/* -- no more states to transition to, so go up clause tree
-					- unless there's nowhere to go -- */
-					if (depth == START_DEPTH) return ; /* -- the exit -- */
+					/* no more states to transition to, so go up clause tree
+					- unless there's nowhere to go */
+					if (depth == START_DEPTH) return ; /* the exit */
 					depth -- ;
 					break ;
 				}
 				next_state = tran_table[state][cl] ;
 				if (next_state == FAIL)
 				{
-					/*-- no transition, try next clause --*/
+					/* no transition, try next clause */
 					continue ;
 				}
 				/* The registry is shifted right one node to account for total failure. */
@@ -776,16 +754,16 @@ static void scan_clause_tree(STAND_PARAM *stand,int start_state,int start_pos)
 				}
 			} /* end of if keyword is NULL */
 
-			/* -- skip pointless rules -- */
+			/* skip pointless rules */
 			if ((keyw->Length == pos) && (next_state != EXIT))
 			{
-				keyw = keyw->OutputNext ; /* -- the next key to check -- */
+				keyw = keyw->OutputNext ; /* the next key to check */
 				continue ;
 			}
-			/* -- fill in this definition for output if it forms part of a
-            completed stz -- */
+			/* fill in this definition for output if it forms part of a
+            completed stz */
 			inner_seg = segments + depth ;
-			inner_seg->End = pos - 1 ; /* -- ordinal numb of last sym in target -- */
+			inner_seg->End = pos - 1 ; /* ordinal numb of last sym in target */
 			inner_seg->Key = keyw ;
 			inner_seg->State = state ;
 			inner_seg->Output = keyw->Output ;
@@ -794,32 +772,32 @@ static void scan_clause_tree(STAND_PARAM *stand,int start_state,int start_pos)
 				keyw->hits ++ ;
 				rules->total_key_hits ++ ;
 			}
-			/* -- running total in sum, segment total in Segment -- */
+			/* running total in sum, segment total in Segment */
 			sum += (inner_seg->Value = load_value[keyw->Weight] * weight_table[keyw->Type]) ;
 			inner_seg->Start = pos - keyw->Length ;
 			if (inner_seg->Start == 0)
 			{
-				/* -- all definitions have been matched: if this is a valid
+				/* all definitions have been matched: if this is a valid
 				state, save the standardization , then head back up
-				the tree -- */
+				the tree */
 				if (next_state == EXIT)
 				{
 					deposit_stz(stand,sum,depth) ;
 				}
-				/* -- keep the same cl,  state , depth and pos -- */
-				sum -= inner_seg->Value ; /* -- restore the previous sum -- */
-				keyw = keyw->OutputNext ; /* -- and get the next rule on the
-                                              linked list -- */
+				/* keep the same cl,  state , depth and pos */
+				sum -= inner_seg->Value ; /* restore the previous sum */
+				keyw = keyw->OutputNext ; /* and get the next rule on the
+                                              linked list */
 				continue ;
 			}
-			/* -- begin a subtree at the new depth -- */
+			/* begin a subtree at the new depth */
 			pos = inner_seg->Start ;
 			state = tran_table[state][cl] ;
 			depth ++ ;
 			cl = 0 ;
-			keyw = NULL ; /* -- new start -- */
-		} /* -- end of inner loop -- */
-		/* -- restore the previous state from the seg before overwrite -- */
+			keyw = NULL ; /* new start */
+		} /* end of inner loop */
+		/* restore the previous state from the seg before overwrite */
 		outer_seg = segments + depth ;
 		state = outer_seg->State ;
 		if (depth != START_DEPTH)
@@ -833,9 +811,9 @@ static void scan_clause_tree(STAND_PARAM *stand,int start_state,int start_pos)
 			pos = start_pos ;
 		}
 		keyw = outer_seg->Key ;
-		cl = keyw->Type ; /* -- the clause we were working on -- */
-		keyw = keyw->OutputNext ; /* -- the next key to check -- */
-	} /* -- end of outer loop -- */
+		cl = keyw->Type ; /* the clause we were working on */
+		keyw = keyw->OutputNext ; /* the next key to check */
+	} /* end of outer loop */
 }
 
 /* Require a single complete rule for this class; if none matches, fallback
@@ -851,10 +829,10 @@ static void shallow_clause_scan(STAND_PARAM *stand , int cl, int pos)
 	seg->Start = 0 ;
 	for (kw = output_link[stand->registry[pos]][cl] ; kw != NULL; kw = kw->OutputNext)
 	{
-		/*-- once we get a short keyword, depart --*/
+		/* once we get a short keyword, depart */
 		if (kw->Length < pos) return ;
-		/*-- fill in the rest of this definition for output if it forms part
-         of a completed stz --*/
+		/* fill in the rest of this definition for output if it forms part
+         of a completed stz */
 		seg->Output = kw->Output ;
 		if (rules->collect_statistics)
 		{
@@ -873,7 +851,7 @@ static void shallow_clause_scan(STAND_PARAM *stand , int cl, int pos)
 				printf( "|%d (%s)|", *ol , in_symb_name( *ol )) ;
 			}
 			printf("\nOutput: ") ;
-			/*-- output the output symbols --*/
+			/* output the output symbols */
 			for (ol = kw->Output;*ol != FAIL;ol++)
 			{
 				printf("|%d (%s)|",*ol,out_symb_name(*ol)) ;
@@ -881,8 +859,8 @@ static void shallow_clause_scan(STAND_PARAM *stand , int cl, int pos)
 			printf ("\nrank %d ( %f)\n",kw->Weight,load_value[kw->Weight]) ;
 		}
 #endif
-		/* -- don't skew weights with these start states - so the cutoff is
-         easier -- */
+		/* don't skew weights with these start states - so the cutoff is
+         easier */
 		deposit_stz(stand,load_value[kw->Weight],START_DEPTH) ;
 	}
 }
@@ -895,13 +873,13 @@ static int select_next_composition( STAND_PARAM *stand )
 
 	for ( pos = stand->LexNum - 1 ; pos >= FIRST_LEX_POS ; pos-- )
 	{
-		sym_sel[pos]++ ; /*-- Increase selector --*/
+		sym_sel[pos]++ ; /* Increase selector */
 		if ( sym_sel[pos] < num_defs[pos] )
 		{
-			/*-- Not ready yet for turnover --*/
+			/* Not ready yet for turnover */
 			return TRUE ;
 		}
-		sym_sel[pos] = 0 ; /*-- Reset selector --*/
+		sym_sel[pos] = 0 ; /* Reset selector */
 	}
 	return FALSE ;
 }
@@ -923,18 +901,18 @@ static void deposit_stz( STAND_PARAM *stand , double sum , int depth )
 	STZ_PARAM * stz_info = stand->stz_info ;
     STZ *cur_stz ;
 
-	/*-- calculate the score here --*/
+	/* calculate the score here */
 	double cur_score = (sum / (double) (depth + 1)) ;
 
-	/*-- and apply the cutoff before doing all the work of putting it into
-		the list --*/
+	/* and apply the cutoff before doing all the work of putting it into
+		the list */
 	if ( cur_score < stz_info->stz_list_cutoff ) return ;
 
-	/*-- need the score to get the pointer, need the pointer to copy the
-		content --*/
+	/* need the score to get the pointer, need the pointer to copy the
+		content */
 	cur_stz = copy_stz( stand , cur_score ) ;
 
-	/*-- Then add the content, once we have a pointer -- */
+	/* Then add the content, once we have a pointer */
 	if (stand->rules->collect_statistics && depth == START_DEPTH)
 	{
 		SEG *seg = stz_info->segs + START_DEPTH ;
@@ -950,10 +928,10 @@ static void deposit_stz( STAND_PARAM *stand , double sum , int depth )
 
 static STZ * copy_stz(STAND_PARAM *stand ,double current_score)
 {
-	/* -- sort it into the list and knock the last one off the list
-      if it is MAX_STZ -- */
-	/* -- Take the Score of the last remaining item as the new cutoff,
-      if it is greater than the current cutoff -- */
+	/* sort it into the list and knock the last one off the list
+      if it is MAX_STZ */
+	/* Take the Score of the last remaining item as the new cutoff,
+      if it is greater than the current cutoff */
 	int i ;
 	int last_on_list ;
 	int n = bounded_lex_count(stand) ;
@@ -961,20 +939,20 @@ static STZ * copy_stz(STAND_PARAM *stand ,double current_score)
 	STZ_PARAM *stz_info = stand->stz_info ;
 	STZ **stz_list = stz_info->stz_array ;
 
-	/* -- Increase the list size only if it isn't full. If it is full, take
+	/* Increase the list size only if it isn't full. If it is full, take
 		the score of the last on the list (which we're going to knock off the
-		list) as the new cutoff -- */
+		list) as the new cutoff */
 
 	if (stz_info->stz_list_size != MAX_STZ)
 	{
 		stz_info->stz_list_size++ ;
 	}
 
-	/* -- Get the pointer of the last on the list if the list is full (to be
+	/* Get the pointer of the last on the list if the list is full (to be
       knocked off, or one beyond the previous last item (with undefined
-      content) if the list isn't full. -- */
+      content) if the list isn't full. */
 	last_on_list = stz_info->stz_list_size - 1 ;
-	cur_stz = stz_list[last_on_list] ; /* -- implicitly discard contents -- */
+	cur_stz = stz_list[last_on_list] ; /* implicitly discard contents */
 	cur_stz->score = current_score ;
 	cur_stz->raw_score = current_score ;
 
@@ -983,16 +961,16 @@ static STZ * copy_stz(STAND_PARAM *stand ,double current_score)
 	{
 		cur_stz->output[i] = FAIL ;
 	}
-	/* -- boundary condition : last-1   last
+	/* boundary condition : last-1   last
                                [ ]     [ ]
       suppose the last - 1 has a score less than the current score - then
         it isn't copied into last, so cur_stz goes back into the slot
-        from which it was just removed - nothing moves  -- */
+        from which it was just removed - nothing moves */
 	for (i = last_on_list;i > FIRST_STZ;i --)
 	{
-		/* -- Get the next pointer on the list and move it back if it has a
+		/* Get the next pointer on the list and move it back if it has a
          lesser score. Otherwise we put the pointer to the new stz in the
-         present position -- */
+         present position */
 		STZ *next_stz = stz_list[i-1] ;
 		if (current_score > next_stz->raw_score)
 		{
@@ -1013,7 +991,7 @@ static STZ * copy_stz(STAND_PARAM *stand ,double current_score)
 	{
 		stz_info->stz_list_cutoff = stz_list[last_on_list]->score ;
 	}
-	return cur_stz ; /* -- tell the caller where we put it -- */
+	return cur_stz ; /* tell the caller where we put it */
 }
 
 /* Align current output symbols to lexemes using the active sym_sel composition;
@@ -1167,14 +1145,14 @@ static void force_arc_clause( STAND_PARAM *stand )
 	default_seg_val( stand->cur_sym_sel , num_lexes , stz_info->segs , ARC_C , STREET , VERY_LOW_WEIGHT ) ;
 	depth = lex_start = 0 ;
 	lex_end = num_lexes -1 ;
-	/*-- look for a SUFDIR in the last position --*/
+	/* look for a SUFDIR in the last position */
 	if (lex_start < lex_end - 1 &&
 		schema_modify_position(stand, stz_info->segs, depth, lex_end, DIRECT, SUFDIR))
 	{
 		lex_end-- ;
 		depth ++ ;
 	}
-	/*-- look for a SUFTYP --*/
+	/* look for a SUFTYP */
 	if (lex_start < lex_end - 1 &&
 		schema_modify_position(stand, stz_info->segs, depth, lex_end, TYPE, SUFTYP))
 	{

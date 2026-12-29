@@ -39,7 +39,7 @@ static const SYMB ProvL[] = { PROV } ;
 static const SYMB PostalL[] = { PCT, PCH } ;
 
 
-/* -- local prototypes -- */
+/* local prototypes */
 static int next_morph( STAND_PARAM * ) ;
 static int no_space( LEXEME * , struct morph * ) ;
 static int process_lexeme( STAND_PARAM * , int , int ) ;
@@ -138,7 +138,7 @@ int new_morph( STAND_PARAM *s_p ,
    int j ;
 
    morph_vector = s_p -> morph_array ;
-   /* -- called by scanner to do one morpheme -- */
+   /* called by scanner to do one morpheme */
    i = s_p -> cur_morph ;
    j = s_p -> base_morph ;
 
@@ -157,12 +157,12 @@ int new_morph( STAND_PARAM *s_p ,
 
    morph_vector[ i ]. Term = 0 ;
    morph_vector[ i ] . Sym = t ;
-   /* -- Lexicon is in upper case - we need to match. -- */
+   /* Lexicon is in upper case - we need to match. */
    upper_case( morph_vector[ i ] . Text ,
                s ) ;
    morph_vector[ i ] . TextLen = length ;
 
-   /* -- Is it time to look for a phrase? -- */
+   /* Is it time to look for a phrase? */
 
    if ( i == ( j + MAXPHRASE - 1 ) ) {
       s_p -> base_morph = process_lexeme( s_p , i , j ) ;
@@ -174,12 +174,10 @@ int new_morph( STAND_PARAM *s_p ,
    return next_morph( s_p ) ;
 }
 
-/*-----------------------------------------------------
-tokenize.c (next_morph)
+/* tokenize.c (next_morph)
 increment the morph count
 called by new_morph
-return FALSE if too many
-------------------------------------------------------*/
+return FALSE if too many */
 static int next_morph( STAND_PARAM *s_p ) {
    if ( s_p -> cur_morph++ > MAXMORPHS ) {
       CLIENT_ERR(s_p->errors);
@@ -206,7 +204,7 @@ void set_term( STAND_PARAM *s_p ,
       c++ ;
    }
 
-   /* -- only add a space if there isn't already a break there -- */
+   /* only add a space if there isn't already a break there */
    if ( ( i > 0 ) &&
         ( s_p -> morph_array[ i - 1 ] . Term == 0 ) )
       s_p -> morph_array[ i - 1 ] . Term = c ;
@@ -254,7 +252,7 @@ static int process_lexeme( STAND_PARAM *s_p ,
    for ( Ceiling = cur_m ;
          Ceiling >= base_m ;
          Ceiling-- ) {
-      /* -- Combine the morphs into a phrase from cur_morph to Ceiling -- */
+      /* Combine the morphs into a phrase from cur_morph to Ceiling */
       Ceiling = phrase_from_morphs( morph_ptr ,
                                     LTarget,
                                     base_m,
@@ -262,9 +260,9 @@ static int process_lexeme( STAND_PARAM *s_p ,
 
       cur_entry = find_entry( s_p -> lexicon , LTarget ) ;
       if ( cur_entry != NULL ) {
-         /* -- Before accepting an entry from the lexicon, it may be
+         /* Before accepting an entry from the lexicon, it may be
             necessary to establish that the entry does not subsume a
-            more appropriate entry. -- */
+            more appropriate entry. */
 
          if ( Ceiling > base_m &&
               base_m > 0 &&
@@ -272,12 +270,12 @@ static int process_lexeme( STAND_PARAM *s_p ,
               is_route( cur_entry ) ) {
             LEXEME *previous = &s_p -> lex_vector[ s_p -> LexNum - 1 ] ;
 
-            /* -- if the previous lexeme is any of the categories
-               on precedes_route_list, we're okay -- */
+            /* if the previous lexeme is any of the categories
+               on precedes_route_list, we're okay */
             if ( find_def_type( previous -> DefList ,
                                 precedes_route_list , lengthof(precedes_route_list) ) )
                break ;
-            /* -- reject if preceded by a number -- */
+            /* reject if preceded by a number */
             if ( find_def_type( previous -> DefList ,
                                 NumberL , lengthof(NumberL) ) )
                continue ;
@@ -288,12 +286,12 @@ static int process_lexeme( STAND_PARAM *s_p ,
          break ;
    }
    if ( Ceiling < base_m ) {
-      Ceiling = base_m ; /* -- make a singleton lexeme -- */
+      Ceiling = base_m ; /* make a singleton lexeme */
    }
-   /* -- set up either the lexicon or default definitions and
-      add the new lexeme to the list -- */
+   /* set up either the lexicon or default definitions and
+      add the new lexeme to the list */
 
-   /* -- pass LTarget to new_defs -- */
+   /* pass LTarget to new_defs */
    if ( !set_lexeme( s_p ,
                      base_m,
                      Ceiling,
@@ -305,7 +303,7 @@ static int process_lexeme( STAND_PARAM *s_p ,
                       LTarget ) ) {
        return ERR_FAIL ;
    }
-   /* -- Handle reactants and reunite broken alphanumeric strings -- */
+   /* Handle reactants and reunite broken alphanumeric strings */
    reunite_mixed( s_p ,
                   d_p ,
                   morph_ptr ,
@@ -315,7 +313,7 @@ static int process_lexeme( STAND_PARAM *s_p ,
                      s_p -> lex_vector ,
                      morph_ptr ,
                      d_p  ) ;
-   /* -- return position of next unprocessed morpheme -- */
+   /* return position of next unprocessed morpheme */
    return Ceiling + 1 ;
 }
 
@@ -440,7 +438,7 @@ static int is_zip( STAND_PARAM *s_p ,
    if ( find_def_type( cur_lex_p -> DefList ,
                         NumberL , lengthof(NumberL) ) &&
         tl > 3 ) {
-      /* -- US Zip code -- */
+      /* US Zip code */
       if ( tl > 6 ) {
          return FALSE ;
       }
@@ -454,7 +452,7 @@ static int is_zip( STAND_PARAM *s_p ,
       return TRUE ;
    }
 
-   /* -- Canadian postal codes -- */
+   /* Canadian postal codes */
    if ( s_p -> LexNum < 2 ) {
       return FALSE ;
    }
@@ -476,18 +474,18 @@ static int is_zip( STAND_PARAM *s_p ,
                    morph_p  ) ) {
       return FALSE ;
    }
-   /* -- First check if lexeme created for Mixed, with a
-      length of 2 on the last pass -- */
+   /* First check if lexeme created for Mixed, with a
+      length of 2 on the last pass */
    if ( find_def_type( cur_lex_p -> DefList ,
                        MixedL , lengthof(MixedL) ) ) {
 
       if ( strlen( cur_txt ) != 2 ) {
          return FALSE ;
       }
-      /* -- Will the pattern correspond? -- */
+      /* Will the pattern correspond? */
       if ( alt_state ) {
-         /* -- if the current character is a number, then the
-            previous string must be number + letter -- */
+         /* if the current character is a number, then the
+            previous string must be number + letter */
          if ( !isdigit( *cur_txt ) ) {
             return FALSE ;
          }
@@ -495,8 +493,8 @@ static int is_zip( STAND_PARAM *s_p ,
             return FALSE ;
          }
       } else {
-         /* -- The FSA: if the current character is a letter,
-            then the previous string must be letter + number -- */
+         /* The FSA: if the current character is a letter,
+            then the previous string must be letter + number */
          if ( !isalpha( *cur_txt ) ) {
             return FALSE ;
          }
@@ -504,20 +502,20 @@ static int is_zip( STAND_PARAM *s_p ,
             return FALSE ;
          }
       }
-      /* -- if it ends with a digit, it's the tail -- */
+      /* if it ends with a digit, it's the tail */
       d = alt_state ? DPOSTT : DPOSTH ;
       combine_lexemes( s_p ,
                        morph_p ,
                        d_p[ d ]  ) ;
       return TRUE;
    }
-   /* -- Prior strings of length 2 have been dealt with, leaving only
-      the prior strings of length 1 to consider -- */
+   /* Prior strings of length 2 have been dealt with, leaving only
+      the prior strings of length 1 to consider */
    if ( strlen( cur_txt ) != 1 ) {
       return FALSE  ;
    }
-   /* -- If the current character is a letter, then the previous one must
-      be a number, and vice versa -- */
+   /* If the current character is a letter, then the previous one must
+      be a number, and vice versa */
    if ( alt_state ) {
       if ( !isalpha( *cur_txt ) ) {
          return  FALSE;
@@ -531,9 +529,9 @@ static int is_zip( STAND_PARAM *s_p ,
    cur_lex_p -- ;
    cur_txt = cur_lex_p -> Text ;
 
-   /* -- Now look for a character, not followed by a space, which must be
+   /* Now look for a character, not followed by a space, which must be
       a number if the current character is a number, and a letter if the
-      current character is a letter. -- */
+      current character is a letter. */
    if ( strlen( cur_txt ) != 1 ) {
       return FALSE;
    }
@@ -549,7 +547,7 @@ static int is_zip( STAND_PARAM *s_p ,
       return FALSE;
    }
 
-   /* -- if it ends with a digit, it's the tail -- */
+   /* if it ends with a digit, it's the tail */
 
    d = alt_state ? DPOSTT : DPOSTH ;
    combine_lexemes( s_p ,
@@ -582,15 +580,15 @@ static void fix_mixed( STAND_PARAM *s_p ,
       return ;
    }
 
-   /* -- We have an item that can make up part of a mixed string and no space
+   /* We have an item that can make up part of a mixed string and no space
       preceding it. If the previous item was mixed and not a postal code,
-      then we'll just merge this one in right away. -- */
+      then we'll just merge this one in right away. */
 
    if ( find_def_type( prev_lex_p -> DefList ,
                        MixedL , lengthof(MixedL) ) &&
         !find_def_type( prev_lex_p -> DefList ,
                         PostalL , lengthof(PostalL) ) ) {
-      /* -- if the previous item is mixed and not a postal code -- */
+      /* if the previous item is mixed and not a postal code */
 
       combine_lexemes( s_p ,
                        morph_p ,
@@ -598,12 +596,12 @@ static void fix_mixed( STAND_PARAM *s_p ,
       return ;
    }
 
-   /* -- The previous lexeme must be of the right kind to do a mix -- */
+   /* The previous lexeme must be of the right kind to do a mix */
    if ( !find_def_type( prev_lex_p -> DefList ,
                       mixed_components , lengthof(mixed_components) ) ) {
       return ;
    }
-   /* -- If a road comes before a mixed, it might also be a PROV -- */
+   /* If a road comes before a mixed, it might also be a PROV */
    if ( find_def_type( prev_lex_p -> DefList ,
                      RoadL , lengthof(RoadL) ) &&
         !find_def_type( prev_lex_p -> DefList ,
@@ -611,7 +609,7 @@ static void fix_mixed( STAND_PARAM *s_p ,
       return ;
    }
 
-   /* -- a mixed identifier only follows certain types -- */
+   /* a mixed identifier only follows certain types */
 
    prev_lex_p -- ;
    if ( !find_def_type( prev_lex_p -> DefList ,
@@ -632,7 +630,7 @@ static void reunite_mixed( STAND_PARAM *s_p ,
    if ( is_zip( s_p ,
                 d_p ,
                 morph_p  ) ) {
-      return ; /* -- handle postal and zip codes -- */
+      return ; /* handle postal and zip codes */
    }
 
    numeric_tail( s_p ,
@@ -643,7 +641,7 @@ static void reunite_mixed( STAND_PARAM *s_p ,
 
    fix_mixed( s_p ,
               d_p ,
-              morph_p ) ; /* -- handle mixed identifiers -- */
+              morph_p ) ; /* handle mixed identifiers */
 }
 
 /* If the second lexeme is a number following a hyphenated number, mark the first as DUNIT. */
@@ -665,7 +663,7 @@ static void mark_hyphen_unit( int n ,
 
    cur_lex_p -- ;
    if ( ( morph_p + cur_lex_p -> EndMorph ) -> Term == 3  ) {
-      /* -- overwrite the old deflist -- */
+      /* overwrite the old deflist */
       cur_lex_p -> DefList = def_ptr[DUNIT] ;
    }
 }
@@ -739,17 +737,17 @@ static DEF *new_defs( struct morph *morph_p ,
    if ( Cur != NULL ) {
       return Cur -> DefList ;
    }
-   /* -- standardize ordinals as numbers -- do this before
-      the Target is copied into the lexeme -- */
+   /* standardize ordinals as numbers -- do this before
+      the Target is copied into the lexeme */
 
 #ifndef EXPRESS_ORDINALS
    if ( s == DORD ) {
-      /* -- remove the suffix -- */
+      /* remove the suffix */
       BLANK_STRING((LTarget + strlen(LTarget) - 2)) ;
    }
 #endif
 
-   /* -- if no entry was found, just use the default list -- */
+   /* if no entry was found, just use the default list */
    return d_p[ s ] ;
 }
 
@@ -814,7 +812,7 @@ static void combine_lexemes( STAND_PARAM *s_p ,
     LEXEME *CurLexVector ;
     LEXEME *PrevLexVector ;
 
-    /* -- find the two lexemes to combine -- */
+    /* find the two lexemes to combine */
     CurLexVector = s_p -> lex_vector + s_p -> LexNum ;
     PrevLexVector = CurLexVector - 1 ;
     PrevLexVector -> EndMorph = CurLexVector -> EndMorph ; /* the new end */
@@ -825,7 +823,7 @@ static void combine_lexemes( STAND_PARAM *s_p ,
                             PrevLexVector -> StartMorph ,
                             PrevLexVector -> EndMorph ) ;
 
-    PrevLexVector -> DefList = d ; /* - overwrite old deflist -- */
+    PrevLexVector -> DefList = d ; /* - overwrite old deflist */
     reset_lexeme( CurLexVector ) ;
     s_p -> LexNum-- ;
 }
@@ -843,11 +841,11 @@ static int phrase_from_morphs( struct morph *morph_vector ,
    for ( i = beg + 1 ;
          i <= end ;
          i++ ) {
-      /* -- No breaks in the middle of a phrase -- */
+      /* No breaks in the middle of a phrase */
 
       a = morph_vector[ i - 1 ] . Term ;
       if ( a == 1 )
-         return ( i - 1 ) ; /* -- indicate last morph used -- */
+         return ( i - 1 ) ; /* indicate last morph used */
       if ( a > 1 ) {
          append_string_to_max( Dest ,
                                " " ,

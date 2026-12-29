@@ -1,4 +1,4 @@
-/* -- pagc_api.h
+/* pagc_api.h
 
 This file is the common header file for PAGC internal routines
 
@@ -50,7 +50,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #define BLANK_STRING(STR) (*(STR) = SENTINEL)
 #define MAXSTRLEN 256
 
-/* -- boolean -- */
+/* boolean */
 #ifndef TRUE
 #define TRUE 1
 #define FALSE 0
@@ -101,7 +101,7 @@ typedef void * DS_Handle ;
 #define MAX_SCHEMAS 6
 #define MAX_ERRORS 512
 
-/* -- input symbols -- */
+/* input symbols */
 #define NUMBER 0
 #define WORD 1
 #define TYPE 2
@@ -129,7 +129,7 @@ typedef void * DS_Handle ;
 #define QUAD 29
 #define MAXINSYM (QUAD + 1)
 
-/* -- output symbols -- */
+/* output symbols */
 #define BLDNG 0
 #define HOUSE 1
 #define PREDIR 2
@@ -159,7 +159,7 @@ typedef void * DS_Handle ;
 #define FEAT_T 8
 #define FEAT_A 9
 
-/* -- comparison types -- */
+/* comparison types */
 #define NO_COMPARISON 0
 #define CHAR_SINGLE 1
 #define POSTAL_SINGLE 2
@@ -216,12 +216,12 @@ typedef unsigned int PAGC_FLAG_T ;
 #define HAVE_SOURCE_ID_C			0x00400000u /* schema : SOURCEID_C with field */
 #endif
 #endif
-/* -- error records -- */
+/* error records */
 
 typedef struct err_rec
 {
-	int is_fatal ; /* -- is this a fatal error ? -- */
-	char content_buf[MAXSTRLEN] ; /* -- storage for message -- */
+	int is_fatal ; /* is this a fatal error ? */
+	char content_buf[MAXSTRLEN] ; /* storage for message */
 } ERR_REC ;
 
 typedef struct err_param
@@ -231,7 +231,7 @@ typedef struct err_param
 	int next_fatal ;
 	ERR_REC err_array[MAX_ERRORS] ;
 	char *error_buf ;
-	FILE *stream ; /* -- stream for log file -- */
+	FILE *stream ; /* stream for log file */
 } ERR_PARAM ;
 
 /*===================================================================
@@ -246,7 +246,7 @@ typedef int DEFDEF ;
 #define RIGHT_COMPRESS STOPWORD
 #define LEFT_COMPRESS WORD
 
-/* -- weight names -- */
+/* weight names */
 #define LOW 3
 #define LOW_MEDIUM 6
 #define MEDIUM 9
@@ -261,13 +261,13 @@ typedef int DEFDEF ;
 #define MAXMORPHS 64
 #define MAXLEX 64
 
-/* -- options for SendFields -- */
+/* options for SendFields */
 #define PSEUDO_XML 0
 #define PSEUDO_CSV 1
 #define SCREEN 2
 #define NO_FORMAT 3
 
-/* -- clause/class numbers -- */
+/* clause/class numbers */
 #define MACRO_C 0
 #define MICRO_C 1
 #define ARC_C 2
@@ -277,15 +277,15 @@ typedef int DEFDEF ;
 
 #define EXTRA_STATE 6
 
-/* -- start_states -- */
+/* start_states */
 #define MICRO_B 0
 #define MICRO_M 1
 #define MACRO   2
 #define PREFIX  3
 #define EXIT  4
 
-/* -- tokens --
-   used in tokenize.c -- */
+/* tokens
+   used in tokenize.c */
 #define DFRACT 0
 #define DSINGLE 1
 #define DDOUBLE 2
@@ -302,35 +302,35 @@ typedef int DEFDEF ;
 
 /* ================= standardization records ===================*/
 
-/* -- This structure stores a definition for a lexical entry -- */
+/* This structure stores a definition for a lexical entry */
 typedef struct def
 {
-	int Order ; /* -- the order in the list -- */
-	SYMB Type ; /* -- the Input symbol -- */
+	int Order ; /* the order in the list */
+	SYMB Type ; /* the Input symbol */
 	int Protect ;
-	char *Standard ; /* -- The standardization -- */
+	char *Standard ; /* The standardization */
 	struct def *Next ;
 } DEF ;
 
-/* -- This stores the data for a lexical entry -- */
+/* This stores the data for a lexical entry */
 typedef struct entry
 {
-	char *Lookup ; /* -- To match against the input word -- */
-	DEF *DefList ; /* -- list of definitions and outputs for this word -- */
+	char *Lookup ; /* To match against the input word */
+	DEF *DefList ; /* list of definitions and outputs for this word */
 	struct entry *Next ;
 } ENTRY ;
 
 
-/* -- storage for standardization rules -- */
+/* storage for standardization rules */
 typedef struct keyword
 {
-	SYMB *Input ; /* -- List of input symbols -- */
-	SYMB *Output ; /* -- List of output symbols, 1-1 with input -- */
-	SYMB Type ; /* -- The classification of the rule -- */
+	SYMB *Input ; /* List of input symbols */
+	SYMB *Output ; /* List of output symbols, 1-1 with input */
+	SYMB Type ; /* The classification of the rule */
 	SYMB Weight ;
-	int Length ; /* -- The number of symbols -- */
-	int hits ; /* -- if collecting statistics -- */
-	int best ; /* -- if collecting statistics -- */
+	int Length ; /* The number of symbols */
+	int hits ; /* if collecting statistics */
+	int best ; /* if collecting statistics */
 	struct keyword *OutputNext ;
 } KW ;
 
@@ -356,26 +356,26 @@ typedef struct rule_param
 	KW *key_space ;
 } RULE_PARAM ;
 
-/* -- structure used to assemble composite output -- */
+/* structure used to assemble composite output */
 typedef struct seg
 {
-	SYMB sub_sym ; /* -- Used in forced standardization -- */
-	int Start ; /* -- the start target position -- */
-	int End ; /* -- the end position -- */
-	int State ; /* -- row number of the tran table, used in clausetree -- */
-	DS_Score_t Value ; /* -- the calculated value of the target segment -- */
-	SYMB *Output ; /* -- the output copied from the rule -- */
-	KW *Key ; /* -- the rule itself, used in clausetree construction -- */
+	SYMB sub_sym ; /* Used in forced standardization */
+	int Start ; /* the start target position */
+	int End ; /* the end position */
+	int State ; /* row number of the tran table, used in clausetree */
+	DS_Score_t Value ; /* the calculated value of the target segment */
+	SYMB *Output ; /* the output copied from the rule */
+	KW *Key ; /* the rule itself, used in clausetree construction */
 } SEG ;
 
-/* -- storage structure for standardization candidates -- */
+/* storage structure for standardization candidates */
 typedef struct stz
 {
-    DS_Score_t score ; /* -- standardization score -- */
+    DS_Score_t score ; /* standardization score */
     DS_Score_t raw_score ;
-    KW *build_key ; /* -- use to collect statistics -- */
-    DEF *definitions[MAXLEX + 1] ; /* -- lexical or input definitions -- */
-    SYMB output[MAXLEX + 1] ; /* -- output tokens -- */
+    KW *build_key ; /* use to collect statistics */
+    DEF *definitions[MAXLEX + 1] ; /* lexical or input definitions */
+    SYMB output[MAXLEX + 1] ; /* output tokens */
 } STZ ;
 
 typedef struct stz_param
@@ -414,18 +414,18 @@ typedef struct stand_param
 	char **standard_fields ;
 	struct morph morph_array[MAXMORPHS] ;
 	SYMB best_output[MAXLEX + 1] ;
-	SYMB target[MAXLEX + 1] ; /* -- target for Aho-Corasick -- */
+	SYMB target[MAXLEX + 1] ; /* target for Aho-Corasick */
 	LEXEME lex_vector[MAXLEX] ;
-	int cur_sym_sel[MAXLEX] ; /* -- currently selected symbol
-                                  for each lexeme -- */
-	int orig_str_pos[MAXLEX] ; /* -- compression buffer -- */
-	int def_cnt[MAXLEX] ; /* -- number of symbols for each lexeme -- */
-	NODE registry[MAXLEX + 1] ; /* -- Aho-Corasick : offsets to output
-                                         links -- */
+	int cur_sym_sel[MAXLEX] ; /* currently selected symbol
+                                  for each lexeme */
+	int orig_str_pos[MAXLEX] ; /* compression buffer */
+	int def_cnt[MAXLEX] ; /* number of symbols for each lexeme */
+	NODE registry[MAXLEX + 1] ; /* Aho-Corasick : offsets to output
+                                         links */
 	DEF *best_defs[MAXLEX + 1] ;
-	DEF *def_array[MAXLEX][MAXDEF] ; /* -- the definitions for each
-                                               lexeme -- */
-	SYMB comp_lex_sym[MAXLEX][MAXDEF] ; /* -- symbols for each lexeme -- */
+	DEF *def_array[MAXLEX][MAXDEF] ; /* the definitions for each
+                                               lexeme */
+	SYMB comp_lex_sym[MAXLEX][MAXDEF] ; /* symbols for each lexeme */
 } STAND_PARAM ;
 
 
@@ -433,31 +433,29 @@ typedef struct stand_param
 
 #ifndef BUILD_API
 
-/* -- The attribute structure is used to coordinate the schema in the
+/* The attribute structure is used to coordinate the schema in the
    reference data with the postal attributes identified by the standardizer
-   and which may be used in the user's addresses. -- */
+   and which may be used in the user's addresses. */
 typedef struct attribute
 {
 	SYMB symbol ;
-	int comp_type ; /* -- The comparison type used in matching -- */
-	int check_dir ; /* -- TRUE if a non-blank reference field is read -- */
+	int comp_type ; /* The comparison type used in matching */
+	int check_dir ; /* TRUE if a non-blank reference field is read */
 	int num_redirects ;
-	DS_Score_t m_weight ; /* -- matching weights -- */
+	DS_Score_t m_weight ; /* matching weights */
 	DS_Score_t u_weight ;
-	DS_Field_t ru_fld_idx[MAX_ATT_FLDS] ; /* -- field index for unstandardized
-                                     ref table -- */
-	DS_Field_t rs_fld_idx[MAX_ATT_FLDS] ; /* -- field index for standardized
-                                     ref table -- */
+	DS_Field_t ru_fld_idx[MAX_ATT_FLDS] ; /* field index for unstandardized
+                                     ref table */
+	DS_Field_t rs_fld_idx[MAX_ATT_FLDS] ; /* field index for standardized
+                                     ref table */
 	DS_Field_t rs_off_fld_idx[MAX_ATT_FLDS] ; /* field index for official names in
 									standardized ref table */
-	SYMB redirects[MAX_REDIRECTS] ; /* -- reference fields to which this
-                                        attribute should be redirected -- */
+	SYMB redirects[MAX_REDIRECTS] ; /* reference fields to which this
+                                        attribute should be redirected */
 } ATTRIBUTE ;
 
-/* --------------------------------------------------------------
-This structure is used to store the information on each reference
-record with which we attempt to match the user record
----------------------------------------------------------------- */
+/* This structure is used to store the information on each reference
+record with which we attempt to match the user record */
 typedef struct candidate
 {
 	int score_card ;
@@ -512,7 +510,7 @@ typedef struct schema
 	DS_Score_t score_range ; /* used in normalizing scores for addresses */
 	DS_Score_t starting_cutoff ; /* initial cutoff for candidate elimination */
 	DS_Score_t user_cut ; /* client-supplied cutoff */
-	/*-- intersection scoring --*/
+	/* intersection scoring */
 	DS_Score_t max_x_score ; /* the maximum for intersection matching */
 	DS_Score_t max_m_weight ; /* used in intersection scoring for the cross street */
 	DS_Score_t max_u_weight ; /* used in intersection scoring for the cross street */
@@ -760,14 +758,14 @@ int _recognize_approx_(RECOGNIZER_HANDLE, PAGC_CONTEXT *, char *, char *, int, c
 
 #endif
 
-/* -- standard.c -- */
+/* standard.c */
 int standardize_field(STAND_PARAM *, char *, int) ;
 void close_stand_context(STAND_PARAM *) ;
 STAND_PARAM *init_stand_context(PAGC_GLOBAL *, ERR_PARAM *, int) ;
 void close_stand_process(PAGC_GLOBAL *) ;
 int init_stand_process(PAGC_GLOBAL *, const char *, const char *, const char *, const char *) ;
 
-/* -- tokenize.c -- */
+/* tokenize.c */
 void initialize_morphs(STAND_PARAM *) ;
 int setup_default_defs(PAGC_GLOBAL *) ;
 void remove_default_defs(PAGC_GLOBAL *) ;
@@ -777,13 +775,13 @@ void set_term(STAND_PARAM *, int, const char *);
 
 int find_def_type(DEF *, const SYMB *, size_t) ;
 
-/* -- export.c -- */
+/* export.c */
 void stuff_fields(STAND_PARAM *) ;
 void init_output_fields(STAND_PARAM *, int) ;
 int sym_to_field(SYMB) ;
 void send_fields_to_stream(char **, FILE *, int, int) ;
 
-/* -- analyze.c -- */
+/* analyze.c */
 int install_def_block_table(ENTRY **, ERR_PARAM *) ;
 STZ_PARAM *create_segments(ERR_PARAM *) ;
 void destroy_segments(STZ_PARAM *) ;
@@ -792,7 +790,7 @@ double get_stz_downgrade(STAND_PARAM *, int) ;
 int evaluator(STAND_PARAM *) ;
 void output_raw_elements(STAND_PARAM *,ERR_PARAM *) ;
 
-/* -- gamma.c -- */
+/* gamma.c */
 void refresh_transducer(NODE *, const SYMB *, NODE **) ;
 int is_input_symbol(SYMB) ;
 int is_output_symbol(SYMB) ;
@@ -804,14 +802,14 @@ int output_rule_statistics(RULE_PARAM *, ERR_PARAM *) ;
 int output_rule_statistics(RULE_PARAM *, ERR_PARAM *, char *, DS_Handle) ;
 #endif
 
-/* -- lexicon.c -- */
+/* lexicon.c */
 ENTRY **create_lexicon(PAGC_GLOBAL *, const char *, const char *) ;
 void destroy_lexicon(ENTRY **) ;
 void destroy_def_list(DEF *) ;
 ENTRY *find_entry(ENTRY **, char *) ;
 DEF *create_def (SYMB, char *, int, int, ERR_PARAM *) ;
 
-/* -- err_param.c -- */
+/* err_param.c */
 ERR_PARAM *init_errors(PAGC_GLOBAL *, const char *) ;
 void close_errors(ERR_PARAM *) ;
 int empty_errors(ERR_PARAM *, int *, char *) ;
@@ -819,13 +817,13 @@ void register_error(ERR_PARAM *) ;
 void pagc_error(ERR_PARAM *, const char *fmt, ...) pg_attribute_printf(2, 3);
 void send_fields_to_error(ERR_PARAM *, char **) ;
 
-/* -- util.c -- */
+/* util.c */
 
 FILE *open_aux_file(PAGC_GLOBAL *, const char *) ;
 
 #ifndef BUILD_API
 
-/* -- candform.c -- */
+/* candform.c */
 int sads_format_standard_fields(STAND_PARAM *, int, char *) ;
 void fetch_standard_headers(char *) ;
 #ifdef THREE_SOURCE_IDS
@@ -849,7 +847,7 @@ void close_context(PAGC_CONTEXT *) ;
 /* build.c */
 int build_beta(PAGC_GLOBAL *, SCHEMA *, ERR_PARAM *, DS_Handle, DS_Handle, BDB_BUILD_PARAM *, char *, char *, DS_Entity_t, DS_Entity_t) ;
 
-/* -- collect.c -- */
+/* collect.c */
 int match_address(PAGC_CONTEXT *, char *, char *, int, int) ;
 int match_landmark(PAGC_CONTEXT *, char *, char *, char *, char *, int) ;
 int save_candidate(PAGC_CONTEXT *, DS_Entity_t, int, DS_Score_t, int, int,  char *) ;
@@ -857,7 +855,7 @@ int match_intersection( PAGC_CONTEXT *, char *, char *, char *,  char *, int) ;
 int save_intersection_candidate(PAGC_CONTEXT *, DS_Entity_t, DS_Entity_t, int, int, int, int, DS_Score_t, DS_Coord_t, DS_Coord_t) ;
 
 
-/* -- geocode.c -- */
+/* geocode.c */
 DS_Entity_t locate_incident_arcs(PAGC_CONTEXT *, DS_Entity_t, int, int) ;
 DS_Score_t score_arc_direction(PAGC_CONTEXT *, DS_Entity_t, PAGC_POINT *, DS_Angular_t) ;
 int geocode_address_candidate(PAGC_CONTEXT *, PAGC_POINT *, int, int *, DS_Metric_t) ;
@@ -867,7 +865,7 @@ DS_Metric_t pyth_dist2(SCHEMA *, DS_Coord_t *, DS_Coord_t *, DS_Coord_t *, DS_Co
 DS_Metric_t degree_dist(DS_Metric_t, DS_Coord_t,  DS_Coord_t) ;
 int collect_incident_arcs(PAGC_CONTEXT *, int, int, int) ;
 
-/* -- score.c -- */
+/* score.c */
 int read_score_stand(PAGC_CONTEXT *, DS_Score_t *, char **, DS_Entity_t, int, int *) ;
 int read_score_stand_land( PAGC_CONTEXT *, DS_Score_t *, char **, DS_Entity_t, int *, CAND_SCORE_PARAMS *) ;
 int resolve_range_direction(int *, int *, int, int, int, int) ;
@@ -877,17 +875,17 @@ DS_Score_t normalize_score(SCHEMA *, DS_Score_t) ;
 DS_Score_t normalize_landmark_score(SCHEMA *, DS_Score_t) ;
 DS_Score_t max_context_score(PAGC_CONTEXT *) ;
 
-/* -- make_sch.c -- */
+/* make_sch.c */
 void get_weight_pair(SCHEMA *, ATTRIBUTE *) ;
 int build_ref_schema(SCHEMA * , DS_Handle, ERR_PARAM *, DS_Handle, const char *,  PAGC_FLAG_T) ;
 ATTRIBUTE *get_att_by_symbol(SCHEMA *, SYMB) ;
 int is_official(SCHEMA *, SYMB) ;
 
-/* -- restore.c -- */
+/* restore.c */
 int restore_build_state(PAGC_GLOBAL *, SCHEMA *, const char *, int) ;
 int save_build_state(SCHEMA * , const char *, ERR_PARAM *, DS_Handle) ;
 
-/* -- shapeset.c -- */
+/* shapeset.c */
 int open_alpha_for_build(DS_Handle *, DS_Handle *, DS_Handle *,  DS_Handle , const char *, const char *, char **, ERR_PARAM *) ;
 void close_alpha(DS_Handle *, DS_Handle *, DS_Handle *, ERR_PARAM *) ;
 int open_positioning(SCHEMA *, DS_Handle *, char *, DS_Handle, ERR_PARAM *) ;
@@ -895,7 +893,7 @@ void set_feature_shape_type(SCHEMA *) ;
 int set_matching_units(SCHEMA *) ;
 void update_mbr(SCHEMA *, DS_Handle) ;
 
-/* -- index.c -- */
+/* index.c */
 BDB_BUILD_PARAM * open_build_db(SCHEMA *, ERR_PARAM *) ;
 void close_build_db(BDB_BUILD_PARAM *) ;
 int open_context_db(PAGC_CONTEXT *, SCHEMA *, ERR_PARAM *) ;
@@ -912,7 +910,7 @@ int insert_attribute_point(SCHEMA *, BDB_BUILD_PARAM *, DS_Handle, DS_Entity_t, 
 int insert_shape(SCHEMA *, BDB_BUILD_PARAM *, DS_Handle, DS_Entity_t, DS_Entity_t, ERR_PARAM *err_p, PAGC_POINT *, PAGC_POINT * ) ;
 
 
-/* -- indexget.c -- */
+/* indexget.c */
 int fetch_shape(PAGC_CONTEXT *, DS_Entity_t, int *, DS_Coord_t **, DS_Coord_t **) ;
 int register_candidate(PAGC_CONTEXT *, char **, DS_Index_Link, int, char *, int, CAND_SCORE_PARAMS *) ;
 int read_arc_endpoints(PAGC_CONTEXT *, DS_Entity_t, PAGC_POINT *, PAGC_POINT *) ;
@@ -922,7 +920,7 @@ int print_index_text(PAGC_CONTEXT *, DS_Index_Link) ;
 int print_shape_index(PAGC_CONTEXT *, DS_Index_Link) ;
 int calc_landmark_word_weights(PAGC_CONTEXT *, int, int *, DS_Score_t *) ;
 
-/* -- alpharef.c -- */
+/* alpharef.c */
 int read_alpha_house(DS_Handle, DS_Entity_t, DS_Field_t, int) ;
 int extract_house(const char *, int) ;
 int read_unstandardized(SCHEMA *, DS_Handle, DS_Entity_t, int *, int *, int *, char *, CHECK_MACRO* , char *, char **, DS_Field_t *, int *, ERR_PARAM *) ;

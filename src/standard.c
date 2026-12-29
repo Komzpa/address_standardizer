@@ -1,4 +1,4 @@
-/* -- standard.c
+/* standard.c
 
 interface for the standardizer
 
@@ -38,7 +38,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 #define GAZ_LEXICON
 
-/* -- local prototypes -- */
+/* local prototypes */
 static int close_stand_field(STAND_PARAM *) ;
 static int scan_string(STAND_PARAM *, char *) ;
 static char * scan_next(STAND_PARAM *, char *) ;

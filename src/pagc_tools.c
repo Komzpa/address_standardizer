@@ -1,4 +1,4 @@
-/* -- pagc_tools.c
+/* pagc_tools.c
 
 Various and miscellaneous functions.
 
@@ -149,7 +149,7 @@ void char_append( const char *div ,
                   int max_wid ) {
    if ( *src == SENTINEL )
       return ;
-   /* -- skip the delimiter if dest is empty -- */
+   /* skip the delimiter if dest is empty */
    if ( *dest == SENTINEL ) {
       append_string_to_max( dest ,
                             src ,
@@ -171,7 +171,7 @@ const char *in_symb_name( int i ) {
 int out_symb_value( const char *src ) {
    int i ;
 
-   /* -- linear search -- */
+   /* linear search */
    for ( i = 0 ;
          i < MAXOUTSYM ;
          i++ ) {
@@ -212,16 +212,16 @@ void parse_file_name( const char *input_path_name ,
 	const char *end_ptr ;
 	const char *src ;
 	char *dest ;
-   /* -- find the file name part first -- */
-   /* -- move to end of the pathname -- */
+   /* find the file name part first */
+   /* move to end of the pathname */
 	for ( end_ptr = input_path_name ; *end_ptr != SENTINEL ; end_ptr++ ) ;
-	/* -- find the last directory delimiter -- */
+	/* find the last directory delimiter */
 	while ( ( end_ptr > input_path_name ) && NOT_PATH_DELIMITOR(*end_ptr) ) {
 		end_ptr -- ;
 	}
 	/* end_ptr is either the last delimiter or the start of input_path_name;
 	 * when it is a delimiter, skip past it for the file name and omit it from the path. */
-	/* -- copy from beg to endptr to output path -- */
+	/* copy from beg to endptr to output path */
 	dest = output_head ;
 	src = input_path_name ;
 	/* if end_ptr points to a path delimiter, copy everything up but not
@@ -235,7 +235,7 @@ void parse_file_name( const char *input_path_name ,
 		}
 		src++ ;
 	}
-	/* -- copy from endptr to end to output file name -- */
+	/* copy from endptr to end to output file name */
 	if ( dest != NULL ) {
 		BLANK_STRING(dest) ;
 	}
@@ -285,7 +285,7 @@ void combine_path_file( char global_path_separator ,
 
 void upper_case( char *d ,
                  const char *s ) {
-   /* -- make an uppercase copy in d of string in s -- */
+   /* make an uppercase copy in d of string in s */
 #ifdef PAGC_STANDALONE
    for ( ;
          *s != SENTINEL ;
@@ -422,7 +422,7 @@ void append_string_to_max( char *dest_buf_start ,
 
    buf_end = dest_buf_start + buf_size - 1 ;
 
-   /* -- move to the end without reading beyond a full destination -- */
+   /* move to the end without reading beyond a full destination */
    d_ptr = dest_buf_start ;
    while (d_ptr < buf_end && *d_ptr != SENTINEL)
       d_ptr++;

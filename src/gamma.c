@@ -1,4 +1,4 @@
-/* -- gamma.c
+/* gamma.c
 
 This file reads the rules file into memory and sets up the rule
 lookup structures. These are based on the optimized Aho-Corasick
@@ -27,7 +27,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 #include "pagc_std_api.h"
 #endif
 
-/* -- local prototypes -- */
+/* local prototypes */
 static int initialize_link( ERR_PARAM *, KW *** , NODE ) ;
 static void classify_link( KW ***, KW *, NODE , SYMB , SYMB  ) ;
 static void add_failure_linkage( KW ***, NODE , NODE  ) ;
@@ -430,9 +430,7 @@ RULE_PARAM *create_rules(const char *rule_name, PAGC_GLOBAL *glo_p) {
 
 #endif
 
-/*---------------------------------------------------------------------------
-gamma.c (destroy_rules)
-----------------------------------------------------------------------------*/
+/* gamma.c (destroy_rules) */
 void destroy_rules(RULE_PARAM *r_p) {
    if (!r_p)
       return;
@@ -618,7 +616,7 @@ int output_rule_statistics( RULE_PARAM *r_p ,
    }
 #endif
 
-   /* -- cycle through the keys -- */
+   /* cycle through the keys */
    n = r_p -> rules_read ;
    k_s = r_p -> key_space ;
    for ( i = 0 , found_count = 0 ;
@@ -666,7 +664,7 @@ int output_rule_statistics( RULE_PARAM *r_p ,
          fprintf( sts_file ,
                   "\nOutput: " ) ;
       }
-      /* -- output the output symbols -- */
+      /* output the output symbols */
       for ( OL = k -> Output ;
             *OL != FAIL ;
             OL++ ) {
@@ -710,7 +708,7 @@ int output_rule_statistics( RULE_PARAM *r_p ,
                "Found %d rules hit\n" ,
                found_count ) ;
    }
-   /* -- start over -- */
+   /* start over */
    r_p -> total_key_hits = 0 ;
    r_p -> total_best_keys = 0 ;
    if ( sts_file != NULL ) {

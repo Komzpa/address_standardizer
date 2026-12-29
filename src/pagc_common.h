@@ -1,4 +1,4 @@
-/*-- pagc_common.h --
+/* pagc_common.h
 
 Certain common definitions used both by the pagc library and its clients
 
@@ -45,9 +45,7 @@ typedef int SYMB ;
 #define BOTH 2
 
 
-/*------------------------------------
-strategy types
-------------------------------------*/
+/* strategy types */
 #define ADDRESS_SCORING 0
 #define INTERSECTION_SCORING 1
 #define LANDMARK_SCORING 3
@@ -63,15 +61,13 @@ strategy types
 #define CONCAT 8
 #define LANDMARK_NAME 9
 
-/*----------------------------------
-response format types :
-------------------------------------*/
+/* response format types : */
 #define CSV 0
 #define JSON 1
 #define XML 2
 
-/* -- build flags -- */
-#define STATISTICS 2 /* -- output statistics on rules used. FLSTATS in schema-- */
+/* build flags */
+#define STATISTICS 2 /* output statistics on rules used. FLSTATS in schema */
 #define PRINT_PROGRESS 128 /* output 10% completion points */
 #define LOG_COMPLETE 2048 /* log certain initializations when complete */
 #define ZERO_IS_BLANK 512 /* schema: FLZBLNK */
@@ -81,7 +77,7 @@ response format types :
 #define BLANK_STRING(STR) (*(STR) = SENTINEL)
 #define MAXSTRLEN 256
 
-/* -- boolean -- */
+/* boolean */
 #ifndef TRUE
 #define TRUE 1
 #define FALSE 0

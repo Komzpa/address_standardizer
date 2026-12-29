@@ -1,4 +1,4 @@
-/* -- lexicon.c
+/* lexicon.c
 
 This file reads the lexicon definitions into a chained
 hash table and handles the lookups of words in the hash table,
@@ -35,7 +35,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include "pagc_std_api.h"
 #endif
 
-/* -- local prototypes -- */
+/* local prototypes */
 static unsigned calc_hash( char * ) ;
 static ENTRY **create_hash_table( ERR_PARAM * ) ;
 static int add_dict_entry( ERR_PARAM *, ENTRY ** , char * , int , SYMB , char * ) ;

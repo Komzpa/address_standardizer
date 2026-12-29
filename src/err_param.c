@@ -1,4 +1,4 @@
-/* -- err_param.c
+/* err_param.c
 
 This file handles the buffering and output of errors
 
@@ -109,24 +109,24 @@ int empty_errors( ERR_PARAM *err_p ,
    }
 
    if ( err_p -> first_err >= err_p -> last_err ) {
-      /* -- reset the counters -- */
+      /* reset the counters */
       reset_errors(err_p);
-      return FALSE ; /* -- indicate empty -- */
+      return FALSE ; /* indicate empty */
    }
 
-   /* -- if logging, turn it off and indicate empty -- */
+   /* if logging, turn it off and indicate empty */
    if ( turn_off_error_log( err_p ) ) {
       return FALSE ;
    }
 
-   /* -- output the current lowest record -- */
+   /* output the current lowest record */
    err_mem = err_p -> err_array + err_p -> first_err ;
    append_string_to_max( err_dest ,
                          err_mem -> content_buf ,
                          MAXSTRLEN ) ;
    *is_fatal = err_mem -> is_fatal ;
 
-   /* -- update the low mark -- */
+   /* update the low mark */
    err_p -> first_err ++ ;
    return TRUE ; /* indicate error there */
 }
@@ -161,7 +161,7 @@ void register_error( ERR_PARAM *err_p ) {
    ERR_REC *err_mem ;
 
 
-   /* -- check if there is anything in the error_buf -- */
+   /* check if there is anything in the error_buf */
    if ( err_p -> error_buf[ 0 ] == SENTINEL ) {
       return ;
    }
@@ -171,17 +171,17 @@ void register_error( ERR_PARAM *err_p ) {
 #endif
       return ;
    }
-   /* -- print it out immediately, if we're logging -- */
+   /* print it out immediately, if we're logging */
    if ( err_p -> stream != NULL ) {
       fprintf( err_p -> stream ,
                "%s\n" ,
                err_p -> error_buf ) ;
       fflush( err_p -> stream ) ;
-      /* -- set up for next error -- */
+      /* set up for next error */
       BLANK_STRING( err_p -> error_buf ) ;
       return ;
    }
-   /* -- update the current error record -- */
+   /* update the current error record */
    err_mem = err_p -> err_array + err_p -> last_err ;
    err_mem -> is_fatal = err_p -> next_fatal ;
 
@@ -189,8 +189,8 @@ void register_error( ERR_PARAM *err_p ) {
 #ifndef NO_STDERR_OUTPUT
       DBG("%s is too many errors - losing old ones", err_p->error_buf);
 #endif
-      /* -- move the whole array down a slot to make room for
-         the next error. The first in the array disappears -- */
+      /* move the whole array down a slot to make room for
+         the next error. The first in the array disappears */
       for ( i = err_p -> first_err ;
             i < err_p -> last_err ;
             i++ ) {
@@ -199,12 +199,12 @@ void register_error( ERR_PARAM *err_p ) {
                  err_p -> err_array[ i + 1 ] . content_buf ) ;
       }
    } else {
-      /* -- last_err points to the next one to fill -- */
+      /* last_err points to the next one to fill */
       err_p -> last_err ++ ;
       err_mem = err_p -> err_array + err_p -> last_err  ;
    }
 
-   /* -- reset error_buf to the new content_buf -- */
+   /* reset error_buf to the new content_buf */
    err_p -> error_buf = err_mem -> content_buf ;
    BLANK_STRING( err_mem -> content_buf ) ;
    err_p -> next_fatal = TRUE ;

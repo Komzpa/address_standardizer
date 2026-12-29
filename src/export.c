@@ -1,4 +1,4 @@
-/* -- export.c
+/* export.c
 
 This file contains the routines for extracting the sequence of
 postal attributes and definitions produced by the standardizer
@@ -27,7 +27,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 #define ORDER_DISPLACEMENT 2
 
-/* -- local prototypes -- */
+/* local prototypes */
 static void copy_standard( STAND_PARAM * , SYMB , int , int , int  ) ;
 static void scan_target( STAND_PARAM * , SYMB , int  ) ;
 static void scan_unit_target( STAND_PARAM * , int  ) ;
@@ -35,7 +35,7 @@ static char *get_standard( STAND_PARAM * , int , int ) ;
 static char *get_definition_text( STAND_PARAM * , int ) ;
 
 
-/* -- local storage -- */
+/* local storage */
 static const char *field_start_tag[][3] = {
    { "    <Build>",  "\"", "Building:         " },
    { "    <Civic>",  "\"", "House Address:    " },
@@ -103,7 +103,7 @@ void init_output_fields( STAND_PARAM *stand , int which_fields )
 {
 	int i  ;
 	char **standard_fields = stand->standard_fields ;
-	/*-- Decide which set of fields to initialize --*/
+	/* Decide which set of fields to initialize */
 	if ( which_fields == BOTH )
 	{
 		for ( i = 0 ; i < MAXOUTSYM ; i++ )
@@ -113,10 +113,10 @@ void init_output_fields( STAND_PARAM *stand , int which_fields )
 	}
 	else
 	{
-		/*-- Clean only one set --*/
+		/* Clean only one set */
 		if ( which_fields == RIGHT )
 		{
-			/*-- Erase the macro fields only --*/
+			/* Erase the macro fields only */
 			for ( i = CITY ; i < NEEDHEAD ; i++ )
 			{
 				standard_fields[i][0] = SENTINEL ;
@@ -124,7 +124,7 @@ void init_output_fields( STAND_PARAM *stand , int which_fields )
 		}
 		else
 		{
-			/*-- Erase the micro fields only --*/
+			/* Erase the micro fields only */
 			for ( i = BLDNG ; i < CITY ; i++ )
 			{
 				standard_fields[i][0] = SENTINEL ;
@@ -163,10 +163,10 @@ void stuff_fields( STAND_PARAM *stand )
 	int fld ;
 	for (fld = 0 ;fld < NEEDHEAD ;fld++)
 	{
-		/*-- Fields that correspond one to one with the symbols --*/
+		/* Fields that correspond one to one with the symbols */
 		scan_target(stand ,fld,fld) ;
 	}
-	/*-- These two fields have two tokens for each field --*/
+	/* These two fields have two tokens for each field */
 	scan_target( stand , BOXH, NEEDHEAD ) ;
 	scan_target( stand , BOXT, NEEDHEAD ) ;
 	scan_unit_target( stand , NEEDHEAD+1 ) ;
