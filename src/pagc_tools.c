@@ -17,7 +17,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 */
 
-/* For pagc-0.4.0 : last revised 2010-11-25 */
 
 #include <stdlib.h>
 #include <stdio.h>
@@ -100,10 +99,7 @@ static const char *InSymbNames[] = {
    "QUAD",
 } ;
 
-/* ------------------------------------------------------------
-   ISO 8859 character set may pop up in some files. After 1998
-   TigerLine will use them.
-------------------------------------------------------------- */
+/* Fold ISO-8859-1 accented letters to ASCII base letters and append a newline. */
 void convert_latin_one ( char *inp ) {
    unsigned char *str ;
 
@@ -112,16 +108,10 @@ void convert_latin_one ( char *inp ) {
          str++ ) {
       unsigned char ch ;
       ch = *str ;
-      /* -------------------------------------------
-         if bit 7 is set, reset bit 5 so both upper
-         and lower case can be done together
-      --------------------------------------------- */
-      if ( ch & 0x80 ) {
-         ch &= 0xDF ;
-         /* -----------------------------------------
-            reduce letters with diacritical marks to
-            their unmarked base letters
-         ------------------------------------------ */
+      /* Clear bit 5 so upper and lower case share one mapping. */
+      if ( ch & 0x80u ) {
+         ch &= 0xDFu ;
+         /* Reduce letters with diacritical marks to unmarked base letters. */
          if ( ch >= 0xC0 &&
               ch <= 0xC6 )
             ch = 'A' ;
@@ -142,20 +132,13 @@ void convert_latin_one ( char *inp ) {
          else if ( ch >= 0xdd && ch < 0xdf )
             ch = 'Y' ;
          else
-            /* -------------------------------
-               just clear the top bit so it
-               won't gum up the edit distance
-               machinery
-            -------------------------------- */
-            ch &= 0x7f ;
+            /* Strip the high bit for unmapped bytes. */
+            ch &= 0x7fu ;
       }
       *str = ch ;
    }
 
-   /* ----------------------------------------------
-   while we're at it, add a newline to the end
-      because the lexical scanner likes it like that
-   ----------------------------------------------- */
+   /* Append a trailing newline expected by the lexical scanner. */
    *str++ = '\n' ;
    *str = SENTINEL ;
 }
@@ -169,20 +152,20 @@ void char_append( const char *div ,
    /* -- skip the delimiter if dest is empty -- */
    if ( *dest == SENTINEL ) {
       append_string_to_max( dest ,
-                            ( char * ) src ,
+                            src ,
                             max_wid ) ;
       return ;
    }
-   append_string_to_max( dest , ( char * ) div , max_wid ) ;
-   append_string_to_max( dest , ( char * ) src , max_wid ) ;
+   append_string_to_max( dest , div , max_wid ) ;
+   append_string_to_max( dest , src , max_wid ) ;
 }
 
 const char *out_symb_name( int i ) {
-   return ( OutSymbNames[ i ] ) ;
+   return OutSymbNames[ i ] ;
 }
 
 const char *in_symb_name( int i ) {
-   return ( InSymbNames[ i ] ) ;
+   return InSymbNames[ i ] ;
 }
 
 int out_symb_value( const char *src ) {
@@ -199,18 +182,13 @@ int out_symb_value( const char *src ) {
    return FAIL ;
 }
 
-/*-------------------------------------------
-util.c (get_input_line)
-called by initial.c (restore_build_state)
---------------------------------------------*/
+/* Strip trailing CR/LF from one line read from fp; returns FALSE at EOF. */
 int get_input_line( char *buf ,
                     FILE *fp ) {
-   int i ;
+   size_t i ;
 
    BLANK_STRING(buf) ;
-   if ( ( fgets( buf ,
-                 MAXSTRLEN ,
-                 fp ) ) == NULL )
+   if ( fgets( buf , MAXSTRLEN , fp ) == NULL )
       return FALSE ;
    for ( i = strlen( buf ) ;
          i > 0 ;
@@ -218,24 +196,21 @@ int get_input_line( char *buf ,
       if ( strchr( "\n\r",
                    buf[ i - 1 ] ) ) {
          buf[ i - 1 ] = SENTINEL ;
-      } else
+      } else {
          break ;
+      }
    }
    return TRUE ;
 }
 
 
-/*-------------------------------------------------------
-pagc_tools.c (parse_file_name)
-called by open_aux_file, main.c (main)
-copies the file name to the output_tail and the path to
-the output_head
---------------------------------------------------------*/
+/* Split input_path_name into directory prefix (output_head) and file name (output_tail). */
 void parse_file_name( const char *input_path_name ,
                       char global_path_separator ,
                       char *output_tail ,
                       char *output_head ) {
-	const char *end_ptr , *src ;
+	const char *end_ptr ;
+	const char *src ;
 	char *dest ;
    /* -- find the file name part first -- */
    /* -- move to end of the pathname -- */
@@ -244,11 +219,8 @@ void parse_file_name( const char *input_path_name ,
 	while ( ( end_ptr > input_path_name ) && NOT_PATH_DELIMITOR(*end_ptr) ) {
 		end_ptr -- ;
 	}
-	/* ---------------------------------------------------------------
-	either end_ptr has the last delimiter or it is at string start.
-		If the first case, we need to increment to get the filename and
-		need to copy everything up to and including for the path.
-	-----------------------------------------------------------------*/
+	/* end_ptr is either the last delimiter or the start of input_path_name;
+	 * when it is a delimiter, skip past it for the file name and omit it from the path. */
 	/* -- copy from beg to endptr to output path -- */
 	dest = output_head ;
 	src = input_path_name ;
@@ -269,9 +241,13 @@ void parse_file_name( const char *input_path_name ,
 	}
 	/* copy everything after the delimiter up to the sentinel
 	into the output_tail */
-	if ( ( dest = output_tail ) != NULL ) {
+	dest = output_tail ;
+	if ( dest != NULL ) {
 		while ( TRUE ) {
-			if ( ( *dest++ = *src++ ) == SENTINEL ) {
+			char ch = *src++ ;
+
+			*dest++ = ch ;
+			if ( ch == SENTINEL ) {
 				break ;
 			}
 		}
@@ -279,11 +255,7 @@ void parse_file_name( const char *input_path_name ,
 }
 
 
-/*--------------------------------------------------
-pagc_tools.c (combine_path_file)
-called by util.c (open_aux_file)
-calls char_append
---------------------------------------------------*/
+/* Join input_head and input_tail with global_path_separator into output_path_name. */
 void combine_path_file( char global_path_separator ,
                         char *input_head ,
                         char *input_tail ,
@@ -318,14 +290,15 @@ void upper_case( char *d ,
    for ( ;
          *s != SENTINEL ;
          s++ ) {
-      *d++ = ( islower( (unsigned char) *s )? toupper( (unsigned char) *s ) : *s ) ;
+      unsigned char ch = (unsigned char) *s ;
+
+      *d++ = islower( ch ) ? (char) toupper( ch ) : *s ;
    }
    BLANK_STRING(d) ;
 #else
    if (GetDatabaseEncoding() == PG_UTF8) {
       char *end = d + MAXSTRLEN - 1 ;
-      int source_length = strlen(s) ;
-      pg_wchar *wide = palloc((source_length + 1) * sizeof(pg_wchar)) ;
+      pg_wchar *wide = palloc((strlen(s) + 1) * sizeof(pg_wchar)) ;
       pg_wchar *normalized ;
       char *nfc ;
       int wide_length ;
@@ -336,13 +309,13 @@ void upper_case( char *d ,
       /* The BR generator uses Python's locale-independent upper().  Keep the
        * corresponding ASCII and Portuguese Latin-1 mappings independent of
        * the database LC_CTYPE so UTF-8 data also works in C-locale databases. */
-      wide_length = pg_mb2wchar_with_len(s, wide, source_length) ;
+      wide_length = pg_mb2wchar(s, wide) ;
       wide[wide_length] = 0 ;
       normalized = unicode_normalize(UNICODE_NFC, wide) ;
       for (normalized_length = 0 ; normalized[normalized_length] != 0 ;
            normalized_length++)
          ;
-      nfc_capacity = (Size) normalized_length * MAX_MULTIBYTE_CHAR_LEN + 1 ;
+      nfc_capacity = ((Size) normalized_length * MAX_MULTIBYTE_CHAR_LEN) + 1 ;
       nfc = palloc(nfc_capacity) ;
       nfc_length = pg_wchar2mb_with_len(normalized, nfc, normalized_length) ;
       nfc[nfc_length] = SENTINEL ;
@@ -418,18 +391,18 @@ void upper_case( char *d ,
 #endif
 }
 
-/* 2010-10-22 : new routine */
+/* Compare two strings after upper-casing them with upper_case(). */
 int upper_case_compare( char *str1 , char* str2 ) {
 	char upper_buf1[ MAXSTRLEN ] ;
 	char upper_buf2[ MAXSTRLEN ] ;
 	upper_case( upper_buf1 , str1 ) ;
 	upper_case( upper_buf2 , str2 ) ;
-	return ( strcmp( upper_buf1 , upper_buf2 ) ) ;
+	return strcmp( upper_buf1 , upper_buf2 ) ;
 }
 
-/* 2010-10-30 : moved here for use in ds */
 void fast_reverse_endian( char *location_to_reverse , int bytes_to_reverse ) {
-	char *start_byte_ptr , *end_byte_ptr ;
+	char *start_byte_ptr ;
+	char *end_byte_ptr ;
 
 	for ( start_byte_ptr = location_to_reverse , end_byte_ptr = location_to_reverse + bytes_to_reverse - 1 ; start_byte_ptr < end_byte_ptr ; start_byte_ptr++ , end_byte_ptr-- ) {
 		char a  = *start_byte_ptr ;
@@ -438,23 +411,21 @@ void fast_reverse_endian( char *location_to_reverse , int bytes_to_reverse ) {
 	}
 }
 
-/*=================================================================
-pagc_tools.c (append_string_to_max ) = format.c (format_ncat)
-=================================================================*/
 void append_string_to_max( char *dest_buf_start ,
-                           char *src_str_start ,
+                           const char *src_str_start ,
                            int buf_size ) {
 
    char a ;
-   char *d_ptr , *s_ptr , *buf_end ;
+   char *d_ptr ;
+   const char *s_ptr ;
+   char *buf_end ;
 
    buf_end = dest_buf_start + buf_size - 1 ;
 
    /* -- move to the end without reading beyond a full destination -- */
    d_ptr = dest_buf_start ;
-   while ( ( d_ptr < buf_end ) && ( ( a = *d_ptr ) != SENTINEL ) ) {
-      d_ptr ++ ;
-   }
+   while (d_ptr < buf_end && *d_ptr != SENTINEL)
+      d_ptr++;
 
    if ( d_ptr >= buf_end ) {
 #ifndef BUILD_API
@@ -479,13 +450,13 @@ void append_string_to_max( char *dest_buf_start ,
 
 
 
-/* ========================================================
-pagc_tools.c (establish_directory)
-Determine the current working directory and path_separator
-========================================================= */
+/* Determine the current working directory and path separator. */
 int establish_directory( char * c_w_d ,
                          char * p_s ) {
    char *c_w_d_ptr ;
+
+   if (!c_w_d || !p_s)
+      return FALSE;
 
    c_w_d_ptr = getcwd( c_w_d ,
                        ( PATHNAME_LEN - 1 ) ) ;
@@ -497,7 +468,7 @@ int establish_directory( char * c_w_d ,
 
 #ifdef MSYS_POSIX
 
-   /* ..... transform cwd's non-POSIX directory separators to conform  ..... */
+   /* Transform cwd's non-POSIX directory separators to conform. */
 
    conform_directory_separator( c_w_d ) ;
 
@@ -505,7 +476,7 @@ int establish_directory( char * c_w_d ,
 
    if ( isalpha( c_w_d[ 0 ] ) ) {
 
-      /* ..... drive letter, colon, dir_sep ..... */
+      /* Drive letter, colon, directory separator. */
 
       if ( IS_COLON( c_w_d[ 1 ] ) ) {
          *p_s = c_w_d[ 2 ] ;
@@ -521,16 +492,10 @@ int establish_directory( char * c_w_d ,
 }
 
 #ifdef MSYS_POSIX
-/*------------------------------------------------------------------
-pagc_tools.c (conform_directory_separator)
--- called only if compiled with MSYS_POSIX defined .....
--- transform non-POSIX directory separators to conform with POSIX --
-called by init_global
-string.h (strlen)
--------------------------------------------------------------------*/
+/* Transform non-POSIX directory separators to POSIX form (MSYS_POSIX only). */
 static void conform_directory_separator( char * path_name ) {
-   int i ,
-       pn_len ;
+   size_t i ;
+   size_t pn_len ;
 
    pn_len = strlen( path_name ) ;
    for ( i = 0 ;
@@ -541,5 +506,4 @@ static void conform_directory_separator( char * path_name ) {
       }
    }
 }
-/* ..... END OF IFDEF MSYS_POSIX ..... */
 #endif

@@ -1,0 +1,37 @@
+name: Static Analysis
+
+on: [push, pull_request]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  analyze:
+    name: "Static Analysis (${{ matrix.tool }})"
+    runs-on: ubuntu-26.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - tool: cppcheck
+            packages: cppcheck
+            script: check_cppcheck.sh
+          - tool: clang-tidy
+            packages: clang-tidy clang-tools
+            script: check_clang_tidy.sh
+
+    steps:
+    - uses: actions/checkout@v6
+
+    - name: Install dependencies
+      run: |
+        if [ -x /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh ]; then
+          sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+        fi
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+          make gcc python3 libpcre2-dev postgresql-server-dev-18 \
+          ${{ matrix.packages }}
+
+    - run: ./tools/${{ matrix.script }}

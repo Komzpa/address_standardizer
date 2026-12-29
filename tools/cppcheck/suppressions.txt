@@ -1,0 +1,8 @@
+# ValueFlow normal-level notices and checker summaries are outside error gating.
+normalCheckLevelMaxBranches
+checkersReport
+
+# Vendored third-party hash table (khash.h / hash.h)
+address_standardizer-noStatementMacro:src/hash.h
+nullPointerOutOfMemory:src/hash.h
+uninitvar:src/hash.c

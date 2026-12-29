@@ -118,7 +118,6 @@ PGXS := $(shell $(PG_CONFIG) --pgxs)
 include $(PGXS)
 
 
-# override pgxs check target and perform in-place extension check
 test-rules-api: test/rules_api_test
 	./test/rules_api_test
 
@@ -145,5 +144,25 @@ installcheck: test-rules-api
 installcheck-latin1:
 	sh tools/run-latin1-check.sh
 
+# PGXS defines a placeholder check recipe. Override it only when requested.
+ifneq (,$(filter check,$(MAKECMDGOALS)))
 check: test-rules-api
 	PG_CONFIG="$(PG_CONFIG)" MAKE="$(MAKE)" sh tools/run-check.sh
+endif
+
+.PHONY: check-cppcheck check-clang-tidy check-static-analysis
+check-cppcheck:
+	@if command -v cppcheck >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1; then \
+		./tools/check_cppcheck.sh; \
+	else \
+		echo "SKIP: cppcheck or python3 is not installed"; \
+	fi
+
+check-clang-tidy:
+	@if command -v clang-tidy >/dev/null 2>&1 && command -v run-clang-tidy >/dev/null 2>&1 && command -v python3 >/dev/null 2>&1 && { [ -f compile_commands.json ] || command -v intercept-build >/dev/null 2>&1; }; then \
+		./tools/check_clang_tidy.sh; \
+	else \
+		echo "SKIP: clang-tidy, run-clang-tidy, python3, or intercept-build (when compile_commands.json is absent) is not installed"; \
+	fi
+
+check-static-analysis: check-cppcheck check-clang-tidy

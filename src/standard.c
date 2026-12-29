@@ -18,10 +18,8 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 */
 
-/*-- For pagc-0.4.2 : last revised 2012-07-18 --*/
 
 #undef DEBUG
-//#define DEBUG 1
 
 #include "postgres.h"
 #include <stdio.h>
@@ -41,12 +39,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 #define GAZ_LEXICON
 
 /* -- local prototypes -- */
-/*-- <revision date='2012-07-22'> Keep track of start_state </revision> --*/
-static int _Close_Stand_Field_(STAND_PARAM *) ;
-static int _Scan_String_(STAND_PARAM *, char *) ;
-static char * _Scan_Next_(STAND_PARAM *, char *) ;
+static int close_stand_field(STAND_PARAM *) ;
+static int scan_string(STAND_PARAM *, char *) ;
+static char * scan_next(STAND_PARAM *, char *) ;
 
-static int _Character_Length_(const char *character)
+static int character_length(const char *character)
 {
 #ifndef PAGC_STANDALONE
 	return pg_mblen_unbounded(character) ;
@@ -65,7 +62,7 @@ static int _Character_Length_(const char *character)
 #endif
 }
 
-static int _Is_Alphabetic_Character_(const char *character)
+static int is_alphabetic_character(const char *character)
 {
 	unsigned char first_byte = (unsigned char) *character ;
 
@@ -86,7 +83,7 @@ static int _Is_Alphabetic_Character_(const char *character)
 	}
 	if (GetDatabaseEncoding() == PG_UTF8)
 	{
-		int length = _Character_Length_(character) ;
+		int length = character_length(character) ;
 		pg_wchar codepoint ;
 
 		if (!pg_utf8_islegal((const unsigned char *) character, length))
@@ -125,7 +122,7 @@ static int _Is_Alphabetic_Character_(const char *character)
 
 /* Treat the Unicode right single quotation mark like the ASCII apostrophe
  * used by the lexicon (for example, Dias d’Ávila). */
-static int _Is_Apostrophe_(const char *character)
+static int is_apostrophe(const char *character)
 {
 	if ((unsigned char) character[0] == '\'' )
 		return TRUE ;
@@ -139,7 +136,7 @@ static int _Is_Apostrophe_(const char *character)
 #endif
 }
 
-static int _Is_Combining_Mark_(const char *character)
+static int is_combining_mark(const char *character)
 {
 	unsigned char first_byte = (unsigned char) *character ;
 	unsigned int codepoint ;
@@ -154,7 +151,7 @@ static int _Is_Combining_Mark_(const char *character)
 		return FALSE ;
 	}
 	{
-		int length = _Character_Length_(character) ;
+		int length = character_length(character) ;
 
 		if (!pg_utf8_islegal((const unsigned char *) character, length))
 		{
@@ -185,122 +182,51 @@ static int _Is_Combining_Mark_(const char *character)
 	       ((codepoint >= 0xFE20) && (codepoint <= 0xFE2F)) ;
 }
 
-static char __spacer__[] = " \\-.)}>_" ;
-
 #define NO_STANDARDIZATION_PREFIX "std_standardize_mm: No standardization of "
 #define MAX_STANDARDIZATION_ERROR_INPUT \
 	((int) (MAXSTRLEN - sizeof(NO_STANDARDIZATION_PREFIX) - 1))
 
-#define ENSURE_SCAN_ROOM(CHARS) \
-	do { \
-		if ((size_t) (__dest__ - __scan_buf__) + (CHARS) >= sizeof(__scan_buf__)) \
-		{ \
-			CLIENT_ERR(__stand_param__->errors) ; \
-			RET_ERR("_Scan_Next_: Token exceeds maximum length", \
-			        __stand_param__->errors, NULL) ; \
-		} \
-	} while (0)
-
-#define TERMINATE_SCAN_BUFFER \
-	ENSURE_SCAN_ROOM(0) ; \
-	*__dest__ = SENTINEL
-
-#define TERM_AND_LENGTH \
-	TERMINATE_SCAN_BUFFER ; \
-	n = strlen(__scan_buf__)
-
-#define RETURN_NEW_MORPH(TOKEN_ARG) \
-	if (!new_morph(__stand_param__,TOKEN_ARG,__scan_buf__,n))\
-	{\
-		return NULL ; \
-	} \
-	return __src__
-
-#define COLLECT_LOOKAHEAD \
-	ENSURE_SCAN_ROOM(2) ; \
-	*__dest__++ = a ; __src__++ ; *__dest__++ = b ; __src__++
-
-#define COLLECT_WHILE(COND) \
-	do { \
-		ENSURE_SCAN_ROOM(1) ; \
-		*__dest__++ = a ; __src__++ ; a = *__src__ ; \
-	} while (COND)
-
-#define NO_COLLECT_WHILE(COND) \
-	do { __src__++ ; a = *__src__ ; } while (COND)
-
-#define TEST_FOR_ORD_DIGIT(N,NEXT_LOW,NEXT_UP) \
-	if ((b == NEXT_LOW) || (b == NEXT_UP)) \
-	{ \
-		if (last_digit == N)\
-		{ \
-			if ((n < 2 ) || (*(__dest__-2) != '1')) \
-			{ \
-				COLLECT_LOOKAHEAD ; \
-				TERM_AND_LENGTH ; \
-				RETURN_NEW_MORPH(DORD) ; \
-			} \
-		} \
-	} \
-	break
-
-
-/*========================================================================
-<summary>
-	<function name='standard.c (standardize_field)'/>
-		<remarks>This function is called with a pointer to the
-			str to standardize and a start state indicating
-			the kind of standardization to perform. It invokes
-			the scanner to start the creation of the morphemes
-		<calls><functionref='tokenize.c (initialize_morphs)'/></calls>
-		<calls><functionref='_Close_Stand_Field_s'/></calls>
-		<calls><functionref='_Scan_String_'/></calls>
-</summary>
-=========================================================================*/
-int standardize_field(STAND_PARAM *__stand_param__ ,char *__in_str__ , int client_start_state )
+/* Scan input string into morphemes using client_start_state and evaluate it. */
+int standardize_field(STAND_PARAM *stand ,char *in_str , int client_start_state )
 {
-	/*-- <revision date='2009-08-13'> Support multiple lexicons </revision> --*/
-	/*-- <revision date='2012-06-01'> Add gaz_lexicon to be triggered on start_state= MACRO </revision> --*/
-	__stand_param__->lexicon = __stand_param__->address_lexicon ;
+	/* Select address, POI, or (for MACRO) gazetteer lexicon based on start state. */
+	stand->lexicon = stand->address_lexicon ;
 	if (client_start_state > EXTRA_STATE)
 	{
-		__stand_param__->lexicon = __stand_param__->poi_lexicon ;
+		stand->lexicon = stand->poi_lexicon ;
 	}
 #ifdef GAZ_LEXICON
 	else
 	{
 		if (client_start_state == MACRO)
 		{
-		   __stand_param__->lexicon = __stand_param__->gaz_lexicon ;
+		   stand->lexicon = stand->gaz_lexicon ;
 		}
 	}
 #endif
-	/*-- <revision date='2012-07-22'> Keep track of start_state </revision> --*/
-	__stand_param__->start_state = client_start_state ;
-	initialize_morphs(__stand_param__) ;
-	if (!_Scan_String_(__stand_param__,__in_str__))
+	stand->start_state = client_start_state ;
+	initialize_morphs(stand) ;
+	if (!scan_string(stand,in_str))
 	{
 		return FALSE ;
 	}
-	/*-- <revision date='2012-07-22'> Keep track of start_state </revision> --*/
-	return (_Close_Stand_Field_(__stand_param__)) ;
+	return close_stand_field(stand) ;
 }
 
-static int _Scan_String_(STAND_PARAM *__stand_param__ ,char *__in_str__ )
+static int scan_string(STAND_PARAM *stand ,char *in_str )
 {
-	char *__src__ = __in_str__ ;
+	char *src = in_str ;
 	while (TRUE)
 	{
-		char a = *__src__ ;
-		/*-- <remarks> If we're done, process the tokens: </remarks> --*/
+		char a = *src ;
+		/* Process scanned tokens when input ends. */
 		if ((a == '\n') || (a == SENTINEL))
 		{
-			return (process_input(__stand_param__)) ;
+			return process_input(stand) ;
 		}
-		/*-- <remarks> Gather sequences into tokens: </remarks> --*/
-		__src__ = _Scan_Next_(__stand_param__,__src__) ;
-		/*-- <remarks> Check for errors: </remarks> --*/
-		if (__src__ == NULL)
+		/* Gather sequences into tokens. */
+		src = scan_next(stand,src) ;
+		if (src == NULL)
 		{
 			break ;
 		}
@@ -308,223 +234,183 @@ static int _Scan_String_(STAND_PARAM *__stand_param__ ,char *__in_str__ )
 	return FALSE ;
 }
 
-static char * _Scan_Next_( STAND_PARAM *__stand_param__,char * __in_ptr__)
+static char *
+scan_token_too_long(STAND_PARAM *stand)
 {
-	int n ;
-	char __scan_buf__[MAXSTRLEN] ;
+	CLIENT_ERR(stand->errors);
+	pagc_error(stand->errors, "_Scan_Next_: Token exceeds maximum length");
+	return NULL;
+}
 
-/*-- <remarks> Collect a sequence of characters into the scan_buf </remarks> --*/
+static char *
+scan_span(STAND_PARAM *stand, char *start, char *end, DEFDEF token)
+{
+	char buf[MAXSTRLEN];
+	size_t length = end - start;
 
-	char *__src__ = __in_ptr__ ;
-	char a = *__src__ ;
-	char *__dest__ = __scan_buf__ ;
-	TERMINATE_SCAN_BUFFER ;
+	if (length >= sizeof(buf))
+		return scan_token_too_long(stand);
+	memcpy(buf, start, length);
+	buf[length] = SENTINEL;
+	return new_morph(stand, token, buf, (int) length) ? end : NULL;
+}
 
-	/*-- <remarks> Type one terminators </remarks> --*/
-	if ((a == ',') || (a == '\t') || (a == ';'))
+static int
+scan_is_fraction(char numerator, char denominator)
+{
+	/* The scanner recognizes these fractions by the last numerator digit. */
+	return (denominator == '2' && numerator == '1') ||
+	       (denominator == '3' && (numerator == '1' || numerator == '2')) ||
+	       (denominator == '4' && (numerator == '1' || numerator == '3'));
+}
+
+static int
+scan_is_ordinal(const char *number, const char *suffix)
+{
+	char last_digit = suffix[-1];
+	int teen_ending = suffix - number > 1 && suffix[-2] == '1';
+
+	switch (suffix[0])
 	{
-		ENSURE_SCAN_ROOM(1) ;
-		*__dest__++ = a ;
-		TERMINATE_SCAN_BUFFER ;
-		set_term(__stand_param__,1,__scan_buf__) ;
-		/*-- <remarks> Point to next input char </remarks> --*/
-		return (__src__ + 1) ;
+	case 's': case 'S':
+		return last_digit == '1' && !teen_ending &&
+		       (suffix[1] == 't' || suffix[1] == 'T');
+	case 'n': case 'N':
+		return last_digit == '2' && !teen_ending &&
+		       (suffix[1] == 'd' || suffix[1] == 'D');
+	case 'r': case 'R':
+		return last_digit == '3' && !teen_ending &&
+		       (suffix[1] == 'd' || suffix[1] == 'D');
+	case 't': case 'T':
+		return (suffix[1] == 'h' || suffix[1] == 'H') &&
+		       (teen_ending ||
+		        (last_digit != '1' && last_digit != '2' && last_digit != '3'));
+	default:
+		return FALSE;
 	}
-	/*-- <remarks> Numeric sequences : ordinals, fractions and numbers </remarks> --*/
-	if (isdigit((unsigned char) a))
-	{
-        char b ;
-        char last_digit ;
+}
 
-		COLLECT_WHILE(isdigit((unsigned char) a)) ;
-		/*-- <remarks> Get a character of lookahead and one of lookbehind </remarks> --*/
-		b = *(__src__ + 1 ) ;
-		last_digit = *(__dest__ - 1 ) ; /*-- last digit collected --*/
-		n = __dest__ - __scan_buf__ ;
-		switch (a)
+static char *
+scan_number(STAND_PARAM *stand, char *input)
+{
+	char *end = input;
+
+	do
+	{
+		if (end - input == MAXSTRLEN - 1)
+			return scan_token_too_long(stand);
+		end++;
+	} while (isdigit((unsigned char) *end));
+
+	if (*end == '/' && scan_is_fraction(end[-1], end[1]))
+		return scan_span(stand, input, end + 2, DFRACT);
+	if (scan_is_ordinal(input, end))
+		return scan_span(stand, input, end + 2, DORD);
+	return scan_span(stand, input, end, DNUMBER);
+}
+
+static char *
+scan_word(STAND_PARAM *stand, char *input)
+{
+	char buf[MAXSTRLEN];
+	char *src = input;
+	size_t length = 0;
+	int character_count = 0;
+	DEFDEF token;
+
+	while (is_alphabetic_character(src) ||
+	       is_combining_mark(src) || is_apostrophe(src))
+	{
+		int apostrophe = is_apostrophe(src);
+		int combining_mark = is_combining_mark(src);
+		int width;
+		if (apostrophe)
+			width = *src == '\'' ? 1 : 3;
+		else
+			width = character_length(src);
+
+		/* Reserve space for the input bytes before normalizing an apostrophe. */
+		if (length + (size_t) width >= sizeof(buf))
+			return scan_token_too_long(stand);
+		if (apostrophe) {
+			buf[length++] = '\'';
+		} else
 		{
-			/*-- <remarks> Fractions </remarks> --*/
-		case '/' :
-			/*-- <remarks> Collect the rest of the fraction </remarks> --*/
-			if (isdigit((unsigned char) b))
-			{
-				switch (b)
-				{
-				case '2' :
-					if (last_digit == '1')
-					{
-						COLLECT_LOOKAHEAD ;
-						TERM_AND_LENGTH ;
-						RETURN_NEW_MORPH(DFRACT) ;
-					}
-					break ;
-				case '3' :
-					if ((last_digit == '1') || (last_digit == '2'))
-					{
-						COLLECT_LOOKAHEAD ;
-						TERM_AND_LENGTH ;
-						RETURN_NEW_MORPH(DFRACT) ;
-					}
-					break ;
-				case '4' :
-					if ((last_digit == '1') || (last_digit == '3'))
-					{
-						COLLECT_LOOKAHEAD ;
-						TERM_AND_LENGTH ;
-						RETURN_NEW_MORPH(DFRACT) ;
-					}
-					break ;
-				} /*-- <remarks> end of switch on lookahead </remarks> --*/
-			}
-			break ;
-			/*-- <remarks> ordinals -- */
-		case 's' : case 'S' :
-			/*-- <remarks> 1st, 21st, 31st, -- for 1 </remarks> --*/
-			/*-- <remarks> Point to next input char </remarks> --*/
-			TEST_FOR_ORD_DIGIT('1','t','T') ;
-		case 'r' : case 'R' :
-			/*-- <remarks> 3rd, 23rd, 33rd, -- for 3 </remarks> --*/
-			/*-- <remarks> Point to next input char </remarks> --*/
-			TEST_FOR_ORD_DIGIT('3','d','D') ;
-		case 'n' : case 'N' :
-			/*-- <remarks> 2nd, 22nd, 32nd, -- for 2 </remarks> --*/
-			/*-- <remarks> Point to next input char </remarks> --*/
-			TEST_FOR_ORD_DIGIT('2','d','D') ;
-		case 't' : case 'T' :
-			if ((b == 'h') || (b == 'H'))
-			{
-				switch (last_digit)
-				{
-				case '1' : case '2' : case '3' :
-					/*-- <remarks> 11th, 111th, 211th etc -- for 11-13 </remarks> --*/
-					if ((n > 1) && (*(__dest__ - 2) == '1'))
-					{
-						COLLECT_LOOKAHEAD ;
-						TERM_AND_LENGTH ;
-						/*-- <remarks> Point to next input char </remarks> --*/
-						RETURN_NEW_MORPH(DORD) ;
-					}
-					break ;
-				default :
-					/*-- <remarks> 4th, 14th, 24th etc -- for 0, 4-9 </remarks> --*/
-					COLLECT_LOOKAHEAD ;
-					TERM_AND_LENGTH ;
-					/*-- <remarks> Point to next input char </remarks> --*/
-					RETURN_NEW_MORPH(DORD) ;
-				}
-			}
-			break ;
+			memcpy(buf + length, src, width);
+			length += width;
 		}
-		/*-- <remarks> ordinary numeric sequence </remarks> --*/
-		TERM_AND_LENGTH ;
-		/*-- <remarks> Retain position </remarks> --*/
-		RETURN_NEW_MORPH(DNUMBER) ;
+		src += width;
+		if (!combining_mark)
+			character_count++;
 	}
-	/*-- <revision date='2009-08-15'> Fix ampersand : P&R --> P & R </remarks> --*/
+
+	buf[length] = SENTINEL;
+	switch (character_count)
+	{
+	case 1:
+		token = DSINGLE;
+		break;
+	case 2:
+		token = DDOUBLE;
+		break;
+	default:
+		token = DWORDT;
+		break;
+	}
+	return new_morph(stand, token, buf, (int) length) ? src : NULL;
+}
+
+static char *
+scan_next(STAND_PARAM *stand, char *input)
+{
+	static const char spacers[] = " \\-.)}>_";
+	char a = *input;
+
+	if (a == ',' || a == '\t' || a == ';')
+	{
+		char terminator[] = { a, SENTINEL };
+
+		set_term(stand, 1, terminator);
+		return input + 1;
+	}
+	if (isdigit((unsigned char) a))
+		return scan_number(stand, input);
 	if (a == '&')
 	{
-		COLLECT_WHILE(a == '&') ;
-		TERM_AND_LENGTH ;
-		RETURN_NEW_MORPH(DSINGLE) ;
+		char *end = input;
+
+		do
+		{
+			if (end - input == MAXSTRLEN - 1)
+				return scan_token_too_long(stand);
+			end++;
+		} while (*end == '&');
+		return scan_span(stand, input, end, DSINGLE);
 	}
-	/*-- <remarks> Alphabetic sequence </remarks> --*/
 	if (a == '#')
+		return scan_span(stand, input, input + 1, DSINGLE);
+	if (is_alphabetic_character(input) || is_apostrophe(input))
+		return scan_word(stand, input);
+	if (strchr(spacers, a) != NULL)
 	{
-		ENSURE_SCAN_ROOM(1) ;
-		*__dest__++ = a ;
-		__src__++ ;
-		TERM_AND_LENGTH ;
-		RETURN_NEW_MORPH(DSINGLE) ;
-	}
-	if (_Is_Alphabetic_Character_(__src__) || _Is_Apostrophe_(__src__))
-	{
-		int character_count = 0 ;
-
-		while (_Is_Alphabetic_Character_(__src__) ||
-		       _Is_Combining_Mark_(__src__) ||
-		       _Is_Apostrophe_(__src__))
+		do
 		{
-			int is_apostrophe = _Is_Apostrophe_(__src__) ;
-			int is_combining_mark = _Is_Combining_Mark_(__src__) ;
-			int character_length = is_apostrophe ?
-			                       ((unsigned char) *__src__ == '\'' ? 1 : 3) :
-			                       _Character_Length_(__src__) ;
-
-			ENSURE_SCAN_ROOM(character_length) ;
-			if (is_apostrophe)
-				*__dest__++ = '\'' ;
-			else
-			{
-				memcpy(__dest__, __src__, character_length) ;
-				__dest__ += character_length ;
-			}
-			__src__ += character_length ;
-			if (!is_combining_mark)
-			{
-				character_count++ ;
-			}
-		}
-		TERM_AND_LENGTH ;
-		/*-- <remarks> Retain position </remarks> --*/
-		switch (character_count)
-		{
-		case 1 :
-			RETURN_NEW_MORPH(DSINGLE) ;
-		case 2 :
-			RETURN_NEW_MORPH(DDOUBLE) ;
-		default :
-			RETURN_NEW_MORPH( DWORDT ) ;
-		}
-		/*-- <remarks> Retain position </remarks> --*/
-		return __src__ ;
+			input++;
+		} while (*input != SENTINEL && strchr(spacers, *input) != NULL);
+		set_term(stand, 2, "");
+		return input;
 	}
-	/*-- <remarks> Type 2 terminators ( spacing ) </remarks> --*/
-	if (strchr(__spacer__,a) != NULL)
-	{
-		NO_COLLECT_WHILE(a != SENTINEL &&
-		                 strchr(__spacer__,a) != NULL) ;
-		set_term(__stand_param__,2,__scan_buf__) ;
-		/*-- <remarks> Retain position </remarks> --*/
-		return (__src__) ;
-	}
-	/* A non-ASCII non-letter is a complete separator, not a collection of
-	 * alphabetic bytes.  Advance over it once so punctuation such as an en dash
-	 * and spacing such as a non-breaking space cannot enter adjacent tokens. */
+	/* Treat a non-ASCII separator as one complete character. */
 	if ((unsigned char) a >= 0x80)
 	{
-		__src__ += _Character_Length_(__src__) ;
-		set_term(__stand_param__,2,__scan_buf__) ;
-		return (__src__) ;
+		input += character_length(input);
+		set_term(stand, 2, "");
+		return input;
 	}
-	/*-- <remarks> Ignore everything not specified. Point to next input char. </remarks> --*/
-	return (__src__ + 1) ;
+	return input + 1;
 }
 
 #ifdef BUILD_API
-
-/*
-typedef struct STANDARDIZER_s {
-    int data;
-    char *err_msg;
-} STANDARDIZER;
-
-typedef struct STDADDR_s {  // define as required
-   char *house_num;
-   char *prequal;
-   char *pretype;
-   char *predir;
-   char *name;
-   char *suftype;
-   char *sufdir;
-   char *sufqual;
-   char *extra;
-   char *city;
-   char *state;
-   char *postcode;
-   char *country;
-} STDADDR;
-
-*/
 
 STANDARDIZER *std_init(void)
 {
@@ -552,7 +438,7 @@ int std_use_lex(STANDARDIZER *std, LEXICON *lex)
     lex -> hash_table = NULL;
     lex_free(lex);
     if (!setup_default_defs(std -> pagc_p)) return FALSE ;
-    return (install_def_block_table(std -> pagc_p -> addr_lexicon, std -> pagc_p -> process_errors)) ;
+    return install_def_block_table(std -> pagc_p -> addr_lexicon, std -> pagc_p -> process_errors) ;
 }
 
 
@@ -567,8 +453,9 @@ int std_use_gaz(STANDARDIZER *std, LEXICON *gaz)
 
 int std_use_rules(STANDARDIZER *std, RULES *rules)
 {
-    if ( ! rules -> ready ) {
-        RET_ERR("std_use_rules: Rules have not been readied!", std -> err_p, 1);
+    if (!rules->ready) {
+        pagc_error(std->err_p, "std_use_rules: Rules have not been readied!");
+        return 1;
     }
     std -> pagc_p -> rules = rules -> r_p ;
     rules -> r_p = NULL;
@@ -597,8 +484,7 @@ void std_free(STANDARDIZER *std)
 			DBG("Calling close_errors");
 			close_errors( std -> pagc_p -> process_errors );
 		}
-		DBG("Calling FREE_AND_NULL");
-		FREE_AND_NULL( std -> pagc_p );
+		free(std->pagc_p);
 	}
     DBG("Calling close_stand_context");
     close_stand_context( std -> misc_stand );
@@ -655,13 +541,6 @@ void print_stdaddr( STDADDR *result )
         printf("      unit: %s\n", coalesce(result -> unit, ""));
     }
 }
-
-/*
-STDADDR *std_standardize_one(STANDARDIZER *std, char *address_one_line, int options)
-{
-    return NULL;
-}
-*/
 
 /* Replace one STDADDR field with a caller-supplied structured component. */
 static void
@@ -726,20 +605,21 @@ STDADDR *std_standardize_mm(STANDARDIZER *std, char *micro, char *macro, int opt
     if (stand_address == NULL)
         return NULL;
 
-    if (!micro || ( IS_BLANK( micro ))) {
-        RET_ERR("std_standardize_mm: micro attribute to standardize!", std -> err_p, NULL);
+    if (!micro || IS_BLANK(micro)) {
+        pagc_error(std->err_p, "std_standardize_mm: micro attribute to standardize!");
+        return NULL;
     }
 
     init_output_fields( stand_address, BOTH );
     if (macro && macro[0] != '\0') {
         err = standardize_field( stand_address, macro, MACRO );
         if (!err) {
-            RET_ERR2(NO_STANDARDIZATION_PREFIX "%.*s!",
-                     MAX_STANDARDIZATION_ERROR_INPUT, macro,
-                     std -> err_p, NULL);
+            pagc_error(std->err_p, NO_STANDARDIZATION_PREFIX "%.*s!",
+                       MAX_STANDARDIZATION_ERROR_INPUT, macro);
+            return NULL;
         }
 
-        if (options & 1) {
+        if ((unsigned) options & 1U) {
             printf("After standardize_field for macro:\n");
             output_raw_elements( stand_address , NULL ) ;
             send_fields_to_stream(stand_address->standard_fields , NULL, 0, 0);
@@ -748,12 +628,12 @@ STDADDR *std_standardize_mm(STANDARDIZER *std, char *micro, char *macro, int opt
 
     err = standardize_field( stand_address, micro, MICRO_M );
     if (!err) {
-        RET_ERR2(NO_STANDARDIZATION_PREFIX "%.*s!",
-                 MAX_STANDARDIZATION_ERROR_INPUT, micro,
-                 std -> err_p, NULL);
+        pagc_error(std->err_p, NO_STANDARDIZATION_PREFIX "%.*s!",
+                   MAX_STANDARDIZATION_ERROR_INPUT, micro);
+        return NULL;
     }
 
-    if (options & 1) {
+    if ((unsigned) options & 1U) {
         printf("After standardize_field for micro:\n");
         send_fields_to_stream(stand_address->standard_fields , NULL, 0, 0);
     }
@@ -854,157 +734,111 @@ std_standardize(STANDARDIZER *std,
 
 #else
 
-/*========================================================================
-<summary>
-	<function name='standard.c (init_stand_process)'/>
-	<remarks>set up process level, opens the lexicons and rules
-		and default definitions for the tokenizer</remarks>
-	<calls><functionref='(gamma.c) create_rules'/>, <functionref='(lexicon.c) create_lexicon'/>,
-		<functionref='(tokenize.c) setup_default_defs'/> and
-		<functionref='(analyze.c) install_def_block_table'/></calls>
-</summary>
-=========================================================================*/
-int init_stand_process(PAGC_GLOBAL *__pagc_global__ ,const char *__rule_name__, const char *__lexicon_name__ , const char *__gazetteer_name__ , const char *__featword_name__)
+/* Initialize process-level rules, lexicons, default tokenizer definitions, and def blockers. */
+int init_stand_process(PAGC_GLOBAL *pagc_global ,const char *rule_name, const char *lexicon_name , const char *gazetteer_name , const char *featword_name)
 {
-	if ((__pagc_global__->rules = create_rules(__rule_name__,__pagc_global__)) == NULL)
+	pagc_global->rules = create_rules(rule_name,pagc_global) ;
+	if (pagc_global->rules == NULL)
 	{
 		return FALSE ;
 	}
-	/*-- <revision date='2009-08-13'> Support multiple lexicons </revision> --*/
-	if ((__pagc_global__->addr_lexicon = create_lexicon(__pagc_global__ ,__lexicon_name__ , __gazetteer_name__)) == NULL)
+	pagc_global->addr_lexicon = create_lexicon(pagc_global ,lexicon_name , gazetteer_name) ;
+	if (pagc_global->addr_lexicon == NULL)
 	{
 		return FALSE ;
 	}
-	if ((__pagc_global__->poi_lexicon = create_lexicon(__pagc_global__ ,__featword_name__ ,NULL)) == NULL)
+	pagc_global->poi_lexicon = create_lexicon(pagc_global ,featword_name ,NULL) ;
+	if (pagc_global->poi_lexicon == NULL)
 	{
 		return FALSE ;
 	}
 #ifdef GAZ_LEXICON
-	/*-- <revision date='2012-06-01'> Add gaz_lexicon to be triggered on _start_state_ = MACRO </revision> --*/
-	if ((__pagc_global__->gaz_lexicon = create_lexicon(__pagc_global__,__gazetteer_name__,NULL)) == NULL)
+	/* Separate gazetteer lexicon used when start_state is MACRO. */
+	pagc_global->gaz_lexicon = create_lexicon(pagc_global,gazetteer_name,NULL) ;
+	if (pagc_global->gaz_lexicon == NULL)
 	{
 		return FALSE ;
 	}
 #endif
-	if (!setup_default_defs(__pagc_global__))
+	if (!setup_default_defs(pagc_global))
 	{
 		return FALSE ;
 	}
-	return (install_def_block_table(__pagc_global__->addr_lexicon ,__pagc_global__->process_errors)) ;
+	return install_def_block_table(pagc_global->addr_lexicon ,pagc_global->process_errors) ;
 }
 
 #endif
 
-/*========================================================================
-<summary>
-	<function name='standard.c (close_stand_process)'/>
-	<remarks> Called on exit to close down standardizer </remarks>
-	<calls> <functionref='(tokenize.c) remove_default_defs'/>,
-		<functionref='(gamma.c) destroy_rules'/> and
-		<functionref='lexicon.c (destroy_lexicon)'/></calls>
-</summary>
-=========================================================================*/
-void close_stand_process(PAGC_GLOBAL * __pagc_global__)
+/* Release process-level default definitions, rules, and lexicons. */
+void close_stand_process(PAGC_GLOBAL * pagc_global)
 {
-	if (__pagc_global__ == NULL)
+	if (pagc_global == NULL)
 	{
 		return ;
 	}
     DBG("remove_default_defs(__pagc_global__)");
-	remove_default_defs(__pagc_global__) ;
+	remove_default_defs(pagc_global) ;
     DBG("destroy_rules(__pagc_global__->rules) ;");
-	destroy_rules(__pagc_global__->rules) ;
-	/*-- <revision date='2009-08-13'> Support multiple lexicons </revision> --*/
+	destroy_rules(pagc_global->rules) ;
     DBG("destroy_lexicon(__pagc_global__->addr_lexicon)");
-	destroy_lexicon(__pagc_global__->addr_lexicon) ;
+	destroy_lexicon(pagc_global->addr_lexicon) ;
     DBG("destroy_lexicon(__pagc_global__->poi_lexicon)");
-	destroy_lexicon(__pagc_global__->poi_lexicon) ;
-	/*-- <revision date='2012-06-01'> Add gaz_lexicon to be triggered on _start_state_ = MACRO </revision> --*/
+	destroy_lexicon(pagc_global->poi_lexicon) ;
 #ifdef GAZ_LEXICON
     DBG("destroy_lexicon(__pagc_global__->gaz_lexicon)");
-	destroy_lexicon(__pagc_global__->gaz_lexicon) ;
+	destroy_lexicon(pagc_global->gaz_lexicon) ;
 #endif
 }
 
-/*========================================================================
-<summary>
-	<function name='standard.c (init_stand_context)'/>
-	<param name='__err_param__'>belongs to the dataset context.</param>
-	<calls><functionref='analyze.c (create_segments)'/>
-	<returns>NULL returned on error - if so, call <functionref='close_stand_context'/></returns>
-</summary>
-=========================================================================*/
-STAND_PARAM *init_stand_context(PAGC_GLOBAL *__pagc_global__,ERR_PARAM *__err_param__,int exhaustive_flag)
+/* Allocate and initialize per-context standardizer state (errors belongs to the
+ * dataset context). Returns NULL on allocation failure. */
+STAND_PARAM *init_stand_context(PAGC_GLOBAL *global, ERR_PARAM *errors, int exhaustive_flag)
 {
-	STAND_PARAM *__stand_param__ ;
-	/*-- <remarks> Initialization-time allocation </remarks> --*/
-	PAGC_CALLOC_STRUC(__stand_param__,STAND_PARAM,1,__err_param__,NULL) ;
-	if ((__stand_param__->stz_info = create_segments(__err_param__)) == NULL)
+	STAND_PARAM *stand = pagc_calloc(1, sizeof(*stand), errors);
+
+	if (stand == NULL)
+		return NULL;
+
+	stand->stz_info = create_segments(errors);
+	if (stand->stz_info != NULL)
+		stand->standard_fields = pagc_calloc_2d(MAXOUTSYM, MAXFLDLEN, sizeof(char), errors);
+	if (stand->standard_fields == NULL)
 	{
-		FREE_AND_NULL(__stand_param__);
-		return NULL ;
+		close_stand_context(stand);
+		return NULL;
 	}
-	PAGC_CALLOC_2D_ARRAY(__stand_param__->standard_fields, char, MAXOUTSYM, MAXFLDLEN, __err_param__, NULL) ;
-	__stand_param__->analyze_complete = exhaustive_flag ;
-	__stand_param__->errors = __err_param__ ;
-	__stand_param__->have_ref_att = NULL  ;
-	/*-- <remarks> Transfer from global </remarks> --*/
-	__stand_param__->rules = __pagc_global__->rules ;
-	/*-- <revision date='2009-08-13'> Support multiple lexicons </revision> --*/
-	/*-- <remarks> Transfer from global </remarks> --*/
-	__stand_param__->address_lexicon = __pagc_global__->addr_lexicon ;
-	/*-- <remarks> Transfer from global </remarks> --*/
-	__stand_param__->poi_lexicon = __pagc_global__->poi_lexicon ;
-	/*-- <revision date='2012-06-01'> Add gaz_lexicon to be triggered on _start_state_ = MACRO </revision> --*/
+
+	stand->analyze_complete = exhaustive_flag;
+	stand->errors = errors;
+	stand->rules = global->rules;
+	stand->address_lexicon = global->addr_lexicon;
+	stand->poi_lexicon = global->poi_lexicon;
 #ifdef GAZ_LEXICON
-	__stand_param__->gaz_lexicon = __pagc_global__->gaz_lexicon ;
+	stand->gaz_lexicon = global->gaz_lexicon;
 #endif
-	__stand_param__->default_def = __pagc_global__->default_def ;
-	return __stand_param__ ;
+	stand->default_def = global->default_def;
+	return stand;
 }
 
 
-/*========================================================================
-<summary>
-	<function name='standard.c (close_stand_context)'/>
-	<remarks> Closes the <code>STAND_PARAM</code> record </remarks>
-	<calls> <functionref='analyze.c (destroy_segments)'/>,
-		<macroref='FREE_AND_NULL'/></calls>
-<summary>
-=========================================================================*/
-void close_stand_context( STAND_PARAM *__stand_param__ )
+/* Release per-context STAND_PARAM state and segment buffers. */
+void close_stand_context(STAND_PARAM *stand)
 {
-	if (__stand_param__ == NULL)
-	{
-		return ;
-	}
-	destroy_segments(__stand_param__->stz_info) ;
-	if (__stand_param__->standard_fields != NULL)
-	{
-		PAGC_DESTROY_2D_ARRAY(__stand_param__->standard_fields,char,MAXOUTSYM) ;
-	}
-	/*-- <remarks> Cleanup time memory release </remarks> --*/
-	FREE_AND_NULL(__stand_param__) ;
+	if (stand == NULL)
+		return;
+	destroy_segments(stand->stz_info);
+	pagc_free_2d(stand->standard_fields, MAXOUTSYM);
+	free(stand);
 }
 
-/*========================================================================
-<summary>
-	<function name='standard.c (_Close_Stand_Field_)'/>
-	<remarks> Sends the scanned and processed input to the evaluator </remarks>
-	<called-by> <functionref='standard.c (standardize_field)'/></called-by>
-	<calls> <functionref='analyze.c (evaluator)'/> , <functionref='export.c (stuff_fields)'/></calls>
-	<returns>FALSE on error</returns>
-	<revision date='2012-07-22'> Keep track of start_state </revision>
-</summary>
-=========================================================================*/
-static int _Close_Stand_Field_(STAND_PARAM *__stand_param__)
+/* Evaluate the scanned input and populate output fields; returns FALSE on error. */
+static int close_stand_field(STAND_PARAM *stand)
 {
-	/*-- <revision date='2012-07-22'> Keep track of start_state </revision> --*/
-	if (evaluator(__stand_param__))
+	if (evaluator(stand))
 	{
-		/*-- <remarks> Write the output into the fields. </remarks> --*/
-		stuff_fields(__stand_param__) ;
+		stuff_fields(stand) ;
 		return TRUE ;
 	}
-	RET_ERR("_Close_Stand_Field_: Address failed to standardize",__stand_param__->errors,FALSE) ;
+	pagc_error(stand->errors, "_Close_Stand_Field_: Address failed to standardize");
+	return FALSE;
 }

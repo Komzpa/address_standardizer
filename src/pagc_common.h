@@ -17,7 +17,6 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 */
 
-/* For pagc-0.4.0 : last revised 2010-11-08 */
 
 
 #ifndef PAGC_COM_H
@@ -29,7 +28,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 #define PATHNAME_LEN 1024
 #endif
 
-/* -- 2006-04-25 : structure added to index arc endpoints -- */
+/* Index structure for arc endpoints. */
 typedef struct pagc_point {
    double X ;
    double Y ;
@@ -39,8 +38,8 @@ typedef struct pagc_point {
 typedef int SYMB ;
 
 
-#define ERR_FAIL -2
-#define FAIL -1
+#define ERR_FAIL (-2)
+#define FAIL (-1)
 #define NULL_READ 0
 #define MATCH_READ 2
 #define BOTH 2
@@ -79,7 +78,7 @@ response format types :
 #define RNF_PRETYPE_REDIRECT 4096 /* schema: FLRNFRE */
 
 #define SENTINEL '\0'
-#define BLANK_STRING(STR) *STR = SENTINEL
+#define BLANK_STRING(STR) (*(STR) = SENTINEL)
 #define MAXSTRLEN 256
 
 /* -- boolean -- */
@@ -103,16 +102,11 @@ response format types :
 
 #define BACK_SLASH 0x5c
 #define FORE_SLASH '/'
-#define IS_DOT(CH) ( CH == '.' )
-#define PAGC_IS_DIR_SEP(CH) ( CH == global_path_separator )
-#define IS_COLON(CH) ( CH == ':' )
-#define NOT_PATH_DELIMITOR(CH) \
-   ( CH != global_path_separator ) && \
-   ( !IS_COLON(CH) )
-#define IS_PATH_DELIMITOR(CH) \
-   ( PAGC_IS_DIR_SEP(CH) || \
-   IS_COLON(CH) )
-#define COMMA_APPEND_WITH_LEN( D , S , L ) \
-   char_append( "," , D , S , L )
+#define IS_DOT(ch) ((ch) == '.')
+#define PAGC_IS_DIR_SEP(ch) ((ch) == global_path_separator)
+#define IS_COLON(ch) ((ch) == ':')
+#define IS_PATH_DELIMITOR(ch) (PAGC_IS_DIR_SEP(ch) || IS_COLON(ch))
+#define NOT_PATH_DELIMITOR(ch) (!IS_PATH_DELIMITOR(ch))
+#define COMMA_APPEND_WITH_LEN(dest, src, len) char_append(",", dest, src, len)
 
 #endif

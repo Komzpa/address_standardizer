@@ -21,7 +21,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 #include "postgres.h"
 
 #define OVECPAIRS 10
-#define OVECCOUNT 3*OVECPAIRS
+#define OVECCOUNT (3 * OVECPAIRS)
 
 #ifdef USE_HSEARCH
 
@@ -56,7 +56,7 @@ typedef struct address_struct {
 
 int clean_trailing_punct(char *s);
 void strtoupper(char *s);
-int match(char *pattern, char *s, int *ovect, int options);
+int match(const char *pattern, const char *s, int *ovect, int options);
 const char *country_code_from_name(const char *country_name);
 bool strip_explicit_country_token(char *s, char *country_code);
 ADDRESS *parseaddress(HHash *stH, char *s, int *err);
