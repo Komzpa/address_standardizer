@@ -8,6 +8,10 @@ SELECT '#state_only_macro' AS ticket, * FROM standardize_address('us_lex','us_ga
 SELECT '#5299a' AS ticket, * FROM standardize_address('us_lex',  'us_gaz', 'us_rules','1 Timepiece Point','Boston, MA, 02220');
 SELECT '#5299b' AS ticket, * FROM standardize_address('us_lex',  'us_gaz', 'us_rules','50 Gold Piece Drive','Boston, MA, 02020');
 SELECT '#5695a' AS ticket, * FROM standardize_address('us_lex', 'us_gaz', 'us_rules', 'ONE E PIMA ST STE 999, TUCSON, AZ');
+CREATE TEMP TABLE us_lex_id_order AS TABLE us_lex;
+UPDATE us_lex_id_order SET id = -100 WHERE word = 'E' AND token = 18;
+UPDATE us_lex_id_order SET id = -99 WHERE word = 'E' AND token = 22;
+SELECT '#5695b' AS ticket, * FROM standardize_address('us_lex_id_order', 'us_gaz', 'us_rules', 'ONE E PIMA ST STE 999, TUCSON, AZ');
 SELECT '#2459a' AS ticket, * FROM standardize_address('us_lex', 'us_gaz', 'us_rules', '26 Court Street, Boston, Massachusetts 02109, France');
 SELECT '#2459b' AS ticket, * FROM standardize_address('us_lex', 'us_gaz', 'us_rules', '212 3rd Ave N, MINNEAPOLIS, MN 553404');
 SET statement_timeout = '2s';

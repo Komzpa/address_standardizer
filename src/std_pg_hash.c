@@ -529,21 +529,18 @@ CreateStd(char *lextab, char *gaztab, char *rultab)
 static int parse_rule(char *buf, int *rule)
 {
     int nr = 0;
-    int *r = rule;
-    char *p = buf;
-    char *q;
 
+    for (;;) {
+        char *end;
+        int value = strtol(buf, &end, 10);
 
-    while (1) {
-        if (nr >= MAX_RULE_LENGTH) return -1;
-        *r = strtol( p, &q, 10 );
-        if (p == q) break;
-        p = q;
-        nr++;
-        r++;
+        if (end == buf)
+            return nr;
+        if (nr >= MAX_RULE_LENGTH)
+            return -1;
+        rule[nr++] = value;
+        buf = end;
     }
-
-    return nr;
 }
 
 
@@ -664,7 +661,9 @@ static int load_lex(LEXICON *lex, char *tab)
             elog(NOTICE, "load_lex: table \"%s\" does not exist", tab);
             return -1;
         }
-        sql = psprintf("select seq, word, stdword, token from %s order by id", safe_tab);
+        /* Load order sets definition priority, and IDs vary across installs. */
+        sql = psprintf("select seq, word, stdword, token from %s "
+                       "order by word, seq, token, stdword", safe_tab);
     }
 
     SPIplan = SPI_prepare(sql, 0, NULL);

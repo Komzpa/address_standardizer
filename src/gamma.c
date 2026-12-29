@@ -36,9 +36,6 @@ static void classify_link( RULE_PARAM * , KW ***, KW *, NODE , SYMB , SYMB  ) ;
 static void add_failure_linkage( KW ***, NODE , NODE  ) ;
 static NODE **precompute_gamma_function( ERR_PARAM *, NODE ** , KW ***, NODE  ) ;
 static void set_memory_error( ERR_PARAM * ) ;
-#ifdef BUILD_API
-static int rules_allocated_node_count( const RULES * ) ;
-#endif
 
 static double load_value[ NUMBER_OF_WEIGHTS ] = {
    0.00, 0.325, 0.35 , 0.375 , 0.4 ,
@@ -49,25 +46,6 @@ static double load_value[ NUMBER_OF_WEIGHTS ] = {
 static void set_memory_error( ERR_PARAM *err_p ) {
    LOG_MESS( "Insufficient Memory", err_p ) ;
 }
-
-#ifdef BUILD_API
-static int rules_allocated_node_count( const RULES *rules ) {
-   int node_count;
-
-   if ( rules == NULL ) {
-      return 0;
-   }
-
-   node_count = rules -> last_node + 1;
-   if ( node_count < 0 ) {
-      return 0;
-   }
-   if ( node_count > MAXNODES ) {
-      return MAXNODES;
-   }
-   return node_count;
-}
-#endif
 
 /*---------------------------------------------------------------------------
 gamma.c (refresh_transducer)
@@ -128,82 +106,44 @@ typedef struct RULES_s {
 } RULES;
 */
 
-/*---------------------------------------------------------------------------
-gamma.c (rules_init)
-api interface to replace (create_rules)
----------------------------------------------------------------------------*/
-RULES *rules_init( ERR_PARAM *err_p ) {
-    RULES *rules;
-    /* -- returns size of Gamma Function Matrix -- */
-    SYMB a ;
-    KW *k_s ;
-    KW ***o_l ;
-    NODE **Trie ;
-    SYMB *r_s ;
-    RULE_PARAM *r_p ;
+static int
+rules_populate(RULES *rules)
+{
+    ERR_PARAM *err_p = rules->err_p;
+    RULE_PARAM *r_p;
+    SYMB a;
 
-
-    PAGC_CALLOC_STRUC(rules,RULES,1,err_p,NULL);
-    rules->err_p = err_p;
-    rules->ready = 0;
-    rules->rule_number = 0;
-    rules->last_node = EPSILON;
-
-    PAGC_CALLOC_STRUC(r_p,RULE_PARAM,1,err_p,NULL) ;
+    PAGC_CALLOC_STRUC(r_p, RULE_PARAM, 1, err_p, FALSE);
     rules->r_p = r_p;
+    PAGC_CALLOC_STRUC(r_p->rule_space, SYMB, RULESPACESIZE, err_p, FALSE);
+    PAGC_CALLOC_STRUC(rules->Trie, NODE *, MAXNODES, err_p, FALSE);
+    PAGC_CALLOC_STRUC(rules->Trie[EPSILON], NODE, MAXINSYM, err_p, FALSE);
+    r_p->num_nodes = 1;
+    for (a = 0; a < MAXINSYM; a++)
+        rules->Trie[EPSILON][a] = FAIL;
 
-    /* -- initialize the statistics record -- */
-    r_p -> collect_statistics = FALSE ;
-    r_p -> total_best_keys = 0 ;
-    r_p -> total_key_hits = 0 ;
+    PAGC_CALLOC_STRUC(r_p->output_link, KW **, MAXNODES, err_p, FALSE);
+    PAGC_CALLOC_STRUC(r_p->key_space, KW, MAXRULES, err_p, FALSE);
+    if (!initialize_link(err_p, r_p->output_link, EPSILON))
+        return FALSE;
 
-    /* -- storage for input and output records -- */
-    PAGC_CALLOC_STRUC(r_s,SYMB,RULESPACESIZE,err_p,NULL);
+    rules->r = r_p->rule_space;
+    rules->rule_end = r_p->rule_space + RULESPACESIZE;
+    return TRUE;
+}
 
-    /* -- storage for temporary trie for rules -- */
-    PAGC_CALLOC_STRUC(Trie,NODE *,MAXNODES,err_p,NULL);
-    rules -> Trie = Trie ;
+RULES *
+rules_init(ERR_PARAM *err_p)
+{
+    RULES *rules;
 
-    /* -- initialize the first( EPSILON ) node of the trie -- */
-    PAGC_CALLOC_STRUC(Trie[EPSILON],NODE,MAXINSYM,err_p,NULL);
-
-    for ( a = 0 ;
-          a < MAXINSYM ;
-          a++ ) {
-       Trie[ EPSILON ][ a ] = FAIL ;
+    PAGC_CALLOC_STRUC(rules, RULES, 1, err_p, NULL);
+    rules->err_p = err_p;
+    rules->last_node = EPSILON;
+    if (!rules_populate(rules)) {
+        rules_free(rules);
+        return NULL;
     }
-
-    /* -- storage for global output_link -- */
-    PAGC_CALLOC_STRUC(o_l,KW **,MAXNODES,err_p,NULL);
-    PAGC_CALLOC_STRUC(k_s,KW,MAXRULES,err_p,NULL);
-
-    if ( !initialize_link( err_p ,
-                           o_l ,
-                           EPSILON ) ) {
-
-       /* Cleanup allocated resources */
-       FREE_AND_NULL(o_l);
-       FREE_AND_NULL(k_s);
-       FREE_AND_NULL(r_s);
-       FREE_AND_NULL(r_p);
-       rules -> r_p = NULL;
-
-       PAGC_DESTROY_2D_ARRAY(rules -> Trie,NODE,rules_allocated_node_count(rules));
-       rules -> Trie = NULL;
-
-       rules_free(rules);
-
-       return NULL;
-    }
-
-    rules -> r_p -> rule_space = r_s ;
-    rules -> r_p -> key_space = k_s ;
-    rules -> r_p -> output_link = o_l ;
-
-    rules -> rule_end = r_s + RULESPACESIZE ;
-
-    rules -> r = r_s ;
-
     return rules;
 }
 
@@ -278,6 +218,7 @@ int rules_add_rule(RULES *rules, int num, int *rule) {
             }
             Trie[ u ][ *r ] = rules -> last_node ;
             PAGC_CALLOC_STRUC(Trie[rules -> last_node],NODE,MAXINSYM,rules -> err_p,9) ;
+            rules->r_p->num_nodes = rules->last_node + 1;
             for ( a = 0 ;
                   a < MAXINSYM ;
                   a++ ) {
@@ -414,20 +355,28 @@ int rules_ready(RULES *rules) {
     return 0;
 }
 
-void rules_free(RULES *rules) {
+void
+rules_free(RULES *rules)
+{
+    int num_nodes = 0;
 
-    if (!rules) return;
+    if (!rules)
+        return;
+
     if (rules->r_p) {
-        if (!rules->ready && rules->r_p->num_nodes == 0) {
-            rules -> r_p -> num_nodes = rules_allocated_node_count(rules) ;
-        }
-        destroy_rules(rules->r_p);
+        num_nodes = rules->r_p->num_nodes;
+        if (num_nodes < 0)
+            num_nodes = 0;
+        else if (num_nodes > MAXNODES)
+            num_nodes = MAXNODES;
+        rules->r_p->num_nodes = num_nodes;
     }
+
     if (rules->Trie) {
-        PAGC_DESTROY_2D_ARRAY(rules -> Trie,NODE,rules_allocated_node_count(rules));
+        PAGC_DESTROY_2D_ARRAY(rules->Trie, NODE, num_nodes);
     }
+    destroy_rules(rules->r_p);
     free(rules);
-    rules = NULL;
 }
 
 #else
