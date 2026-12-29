@@ -1,0 +1,10 @@
+# Commits that only change layout (whitespace, indentation, line endings,
+# clang-format runs). git blame skips them when configured with:
+#
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# 2026-12-29 Darafei Praliaskouski: style: normalize legacy PAGC comment delimiters
+90e77e17d3bf8eef5171f87ab50b322c88310c5e
+
+# 2026-12-29 Darafei Praliaskouski: style: format C sources with clang-format
+9421ff890fbff2d577af5905824e9ea498945b64

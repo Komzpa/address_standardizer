@@ -1,4 +1,4 @@
-/*-- pagc_common.h --
+/* pagc_common.h
 
 Certain common definitions used both by the pagc library and its clients
 
@@ -8,16 +8,20 @@ This file is part of PAGC.
 
 Copyright (c) 2010 Walter Bruce Sinclair
 
-Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+persons to whom the Software is furnished to do so, subject to the following conditions:
 
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+Software.
 
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 */
-
-
 
 #ifndef PAGC_COM_H
 #define PAGC_COM_H
@@ -30,13 +34,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SO
 
 /* Index structure for arc endpoints. */
 typedef struct pagc_point {
-   double X ;
-   double Y ;
-} PAGC_POINT ;
+	double X;
+	double Y;
+} PAGC_POINT;
 
-
-typedef int SYMB ;
-
+typedef int SYMB;
 
 #define ERR_FAIL (-2)
 #define FAIL (-1)
@@ -44,10 +46,7 @@ typedef int SYMB ;
 #define MATCH_READ 2
 #define BOTH 2
 
-
-/*------------------------------------
-strategy types
-------------------------------------*/
+/* strategy types */
 #define ADDRESS_SCORING 0
 #define INTERSECTION_SCORING 1
 #define LANDMARK_SCORING 3
@@ -63,25 +62,23 @@ strategy types
 #define CONCAT 8
 #define LANDMARK_NAME 9
 
-/*----------------------------------
-response format types :
-------------------------------------*/
+/* response format types : */
 #define CSV 0
 #define JSON 1
 #define XML 2
 
-/* -- build flags -- */
-#define STATISTICS 2 /* -- output statistics on rules used. FLSTATS in schema-- */
-#define PRINT_PROGRESS 128 /* output 10% completion points */
-#define LOG_COMPLETE 2048 /* log certain initializations when complete */
-#define ZERO_IS_BLANK 512 /* schema: FLZBLNK */
+/* build flags */
+#define STATISTICS 2              /* output statistics on rules used. FLSTATS in schema */
+#define PRINT_PROGRESS 128        /* output 10% completion points */
+#define LOG_COMPLETE 2048         /* log certain initializations when complete */
+#define ZERO_IS_BLANK 512         /* schema: FLZBLNK */
 #define RNF_PRETYPE_REDIRECT 4096 /* schema: FLRNFRE */
 
 #define SENTINEL '\0'
 #define BLANK_STRING(STR) (*(STR) = SENTINEL)
 #define MAXSTRLEN 256
 
-/* -- boolean -- */
+/* boolean */
 #ifndef TRUE
 #define TRUE 1
 #define FALSE 0

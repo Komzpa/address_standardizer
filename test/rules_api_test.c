@@ -25,8 +25,7 @@ check_rule(ERR_PARAM *err_p, const char *label, int expected, int *rule, int num
 	rules = rules_init(err_p);
 	if (!rules)
 	{
-		fprintf(stderr, "%s: rules_init failed: %s\n",
-		        label, err_p->err_array[err_p->last_err].content_buf);
+		fprintf(stderr, "%s: rules_init failed: %s\n", label, err_p->err_array[err_p->last_err].content_buf);
 		return 1;
 	}
 
@@ -35,8 +34,8 @@ check_rule(ERR_PARAM *err_p, const char *label, int expected, int *rule, int num
 
 	if ((rc == 0) != expected)
 	{
-		fprintf(stderr, "%s: rules_add_rule returned %d, expected %s",
-		        label, rc, expected ? "success" : "failure");
+		fprintf(
+		    stderr, "%s: rules_add_rule returned %d, expected %s", label, rc, expected ? "success" : "failure");
 		if (err_p->last_err)
 			fprintf(stderr, ": %s", err_p->err_array[err_p->last_err].content_buf);
 		fputc('\n', stderr);
@@ -57,8 +56,8 @@ check_maxnode_cleanup(ERR_PARAM *err_p)
 	rules = rules_init(err_p);
 	if (!rules)
 	{
-		fprintf(stderr, "max-node cleanup: rules_init failed: %s\n",
-		        err_p->err_array[err_p->last_err].content_buf);
+		fprintf(
+		    stderr, "max-node cleanup: rules_init failed: %s\n", err_p->err_array[err_p->last_err].content_buf);
 		return 1;
 	}
 
@@ -76,8 +75,7 @@ check_maxnode_cleanup(ERR_PARAM *err_p)
 static int
 check_morph_array_bound(ERR_PARAM *err_p)
 {
-	struct stand_with_canary
-	{
+	struct stand_with_canary {
 		STAND_PARAM stand;
 		int canary;
 	} guarded;
@@ -94,15 +92,13 @@ check_morph_array_bound(ERR_PARAM *err_p)
 	rc = new_morph(&guarded.stand, WORD, "X", 1);
 	if (rc != FALSE || guarded.canary != 123456)
 	{
-		fprintf(stderr, "morpheme array bound: rejected=%d sentinel=%d\n",
-		        rc == FALSE, guarded.canary);
+		fprintf(stderr, "morpheme array bound: rejected=%d sentinel=%d\n", rc == FALSE, guarded.canary);
 		return 1;
 	}
 	return 0;
 }
 
-struct lexeme_context
-{
+struct lexeme_context {
 	PAGC_GLOBAL glo;
 	STAND_PARAM stand;
 	LEXICON *lex;
@@ -131,8 +127,7 @@ init_lexeme_context(struct lexeme_context *ctx, ERR_PARAM *err_p)
 	ctx->rules = rules_init(err_p);
 	if (!ctx->rules)
 		return "rules_init failed";
-	if (rules_add_rule(ctx->rules, lengthof(rule), rule) != 0 ||
-	    rules_ready(ctx->rules) != 0)
+	if (rules_add_rule(ctx->rules, lengthof(rule), rule) != 0 || rules_ready(ctx->rules) != 0)
 		return "rules setup failed";
 	ctx->stand.stz_info = create_segments(err_p);
 	if (!ctx->stand.stz_info)
@@ -168,8 +163,8 @@ make_word_morphs(STAND_PARAM *stand, int count)
 	{
 		if (!new_morph(stand, WORD, "MAIN", 4))
 		{
-			fprintf(stderr, "lexeme bounds: rejected %s morph %d\n",
-			        count == MAXLEX ? "64-word" : "valid", i);
+			fprintf(
+			    stderr, "lexeme bounds: rejected %s morph %d\n", count == MAXLEX ? "64-word" : "valid", i);
 			return FALSE;
 		}
 	}
@@ -192,8 +187,7 @@ make_recombining_morphs(STAND_PARAM *stand)
 		return FALSE;
 	set_term(stand, 2, " ");
 	/* Leave Term == 0 between "9" and "A" so fix_mixed() recombines them. */
-	if (!new_morph(stand, DNUMBER, "9", 1) ||
-	    !new_morph(stand, DSINGLE, "A", 1))
+	if (!new_morph(stand, DNUMBER, "9", 1) || !new_morph(stand, DSINGLE, "A", 1))
 		return FALSE;
 	return TRUE;
 }
@@ -223,14 +217,14 @@ run_lexeme_bounds_checks(STAND_PARAM *stand)
 	}
 	if (!process_input(stand) || stand->LexNum != MAXLEX - 1)
 	{
-		fprintf(stderr, "lexeme bounds: recombining 64-morph input failed (LexNum=%d)\n",
-		        stand->LexNum);
+		fprintf(stderr, "lexeme bounds: recombining 64-morph input failed (LexNum=%d)\n", stand->LexNum);
 		return 1;
 	}
 	if (strcmp(stand->lex_vector[MAXLEX - 2].Text, "9A") != 0)
 	{
-		fprintf(stderr, "lexeme bounds: expected recombined lexeme '9A', got '%s'\n",
-		        stand->lex_vector[MAXLEX - 2].Text);
+		fprintf(stderr,
+			"lexeme bounds: expected recombined lexeme '9A', got '%s'\n",
+			stand->lex_vector[MAXLEX - 2].Text);
 		return 1;
 	}
 	if (!evaluator(stand))
@@ -278,26 +272,31 @@ main(void)
 	int invalid_weight_high[] = {1, -1, 5, -1, 4, NUMBER_OF_WEIGHTS};
 	int invalid_weight_low[] = {1, -1, 5, -1, 4, -1};
 
-	if (check_rule(&err_p, "valid EXTRA_C rule type", 1,
-	               valid_extra, sizeof(valid_extra) / sizeof(valid_extra[0])))
+	if (check_rule(&err_p, "valid EXTRA_C rule type", 1, valid_extra, sizeof(valid_extra) / sizeof(valid_extra[0])))
 		return 1;
-	if (check_rule(&err_p, "valid PERFECT rule weight", 1,
-	               valid_perfect_weight,
-	               sizeof(valid_perfect_weight) / sizeof(valid_perfect_weight[0])))
+	if (check_rule(&err_p,
+		       "valid PERFECT rule weight",
+		       1,
+		       valid_perfect_weight,
+		       sizeof(valid_perfect_weight) / sizeof(valid_perfect_weight[0])))
 		return 1;
-	if (check_rule(&err_p, "invalid MAX_CL rule type", 0,
-	               invalid_high, sizeof(invalid_high) / sizeof(invalid_high[0])))
+	if (check_rule(
+		&err_p, "invalid MAX_CL rule type", 0, invalid_high, sizeof(invalid_high) / sizeof(invalid_high[0])))
 		return 1;
-	if (check_rule(&err_p, "invalid negative rule type", 0,
-	               invalid_low, sizeof(invalid_low) / sizeof(invalid_low[0])))
+	if (check_rule(
+		&err_p, "invalid negative rule type", 0, invalid_low, sizeof(invalid_low) / sizeof(invalid_low[0])))
 		return 1;
-	if (check_rule(&err_p, "invalid NUMBER_OF_WEIGHTS rule weight", 0,
-	               invalid_weight_high,
-	               sizeof(invalid_weight_high) / sizeof(invalid_weight_high[0])))
+	if (check_rule(&err_p,
+		       "invalid NUMBER_OF_WEIGHTS rule weight",
+		       0,
+		       invalid_weight_high,
+		       sizeof(invalid_weight_high) / sizeof(invalid_weight_high[0])))
 		return 1;
-	if (check_rule(&err_p, "invalid negative rule weight", 0,
-	               invalid_weight_low,
-	               sizeof(invalid_weight_low) / sizeof(invalid_weight_low[0])))
+	if (check_rule(&err_p,
+		       "invalid negative rule weight",
+		       0,
+		       invalid_weight_low,
+		       sizeof(invalid_weight_low) / sizeof(invalid_weight_low[0])))
 		return 1;
 	if (is_input_symbol(MAXINSYM) || !is_input_symbol(MAXINSYM - 1))
 	{

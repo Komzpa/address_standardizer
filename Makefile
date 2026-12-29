@@ -166,3 +166,9 @@ check-clang-tidy:
 	fi
 
 check-static-analysis: check-cppcheck check-clang-tidy
+
+.PHONY: format
+FORMAT_FILES = $(filter-out src/hash.c src/hash.h src/khash.h src/parseaddress-stcities.h src/parseaddress-countries.h,$(wildcard src/*.c src/*.h test/*.c))
+
+format:
+	clang-format -i $(FORMAT_FILES)
