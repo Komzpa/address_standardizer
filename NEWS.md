@@ -17,6 +17,9 @@
   (Darafei Praliaskouski, ported from PostGIS)
 - Free partially initialized rules and track allocated trie nodes
   (Darafei Praliaskouski, ported from PostGIS)
+- Reject addresses with 64 or more lexemes to prevent buffer overruns
+  and allow query cancellation during clause analysis
+  (reported by Sang Nguyễn; fixed by Darafei Praliaskouski)
 - GH-23, Add `upgradeable_versions.mk` and `--ANY` upgrade scripts from
   PostGIS-bundled versions (`2.2.0` through `3.6.x`) and `3.7.0` for
   `address_standardizer` and `address_standardizer_data_us`

@@ -170,5 +170,48 @@ SELECT 99999, repeat('1 ', 62) || '-1 ' || repeat('5 ', 62) || '-1 2 7';
 SELECT house_num
 FROM standardize_address('us_lex', 'us_gaz', 't_rule_128', '1 Main St', 'Boston, MA');
 
+SELECT house_num, suftype, city, state
+FROM standardize_address(
+    'us_lex', 'us_gaz', 'us_rules',
+    '1 ' || repeat('MAIN ', 61) || 'ST', 'BOSTON MA');
+
+SELECT house_num, unit, city, state
+FROM standardize_address(
+    'us_lex', 'us_gaz', 'us_rules',
+    '1 ' || repeat('MAIN ', 60) || 'STE 9A', 'BOSTON MA');
+
+SELECT standardize_address(
+    'us_lex', 'us_gaz', 'us_rules',
+    '1 ' || repeat('MAIN ', 62) || 'ST', 'BOSTON MA') IS NULL AS words_64_rejected;
+
+SELECT standardize_address(
+    'us_lex', 'us_gaz', 'us_rules',
+    (SELECT string_agg(i::text, ' ') FROM generate_series(1, 64) i),
+    'BOSTON MA') IS NULL AS numbers_64_rejected;
+
+SET statement_timeout = '250ms';
+DO $interrupt_check$
+DECLARE
+	t0 timestamptz := clock_timestamp();
+	elapsed interval;
+BEGIN
+	PERFORM standardize_address(
+		'us_lex', 'us_gaz', 'us_rules',
+		'ONE YTIPMA0 YTPIMA ST STE ?9WEST VIRON, A=, PIMA ST STE ?9WEST VIRON00 YTPIMA ST STE ?9WESTONE YTIPMA0 YTPIMA ST STE ?9WEST VIRON, A=, PIMA ST STE ?9WEST VIRON00 YTPIMA ST STE ?9WEST VIRON, A=, PIMA ST STE ?9WEST VIRO VIRON, A=, PIMA ST STE ?9WEST VIRON\UCSON, A&');
+	RAISE EXCEPTION 'expected statement_timeout cancellation';
+EXCEPTION
+	WHEN query_canceled THEN
+		elapsed := clock_timestamp() - t0;
+		IF elapsed > interval '5 seconds' THEN
+			RAISE EXCEPTION 'interrupt cancellation took too long: %', elapsed;
+		END IF;
+END
+$interrupt_check$;
+RESET statement_timeout;
+
+SELECT house_num, name, suftype
+FROM standardize_address(
+    'us_lex', 'us_gaz', 'us_rules', '1 MAIN ST', 'BOSTON MA');
+
 SELECT 'security_bounds_ok';
 -- End of security bounds regression.
