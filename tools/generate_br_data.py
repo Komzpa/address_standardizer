@@ -363,6 +363,22 @@ def fetch_ibge_municipalities():
     except Exception as e:
         raise RuntimeError(f"Erro crítico: Não foi possível obter a lista de municípios do IBGE ({e}).") from e
 
+def write_sequence_sync(f, table_name: str, needed: int):
+    f.write("DO $seq_sync$\nDECLARE\n")
+    f.write(f"    seq_name text := pg_catalog.pg_get_serial_sequence('{table_name}', 'id');\n")
+    f.write("    min_safe bigint;\n    seq_next bigint;\nBEGIN\n")
+    f.write("    IF seq_name IS NULL THEN RETURN; END IF;\n")
+    f.write(f"    LOCK TABLE {table_name} IN EXCLUSIVE MODE;\n")
+    f.write(f"    SELECT GREATEST(COALESCE(max(id)::bigint + 1, 1), 1) INTO min_safe FROM {table_name};\n")
+    f.write(f"    IF min_safe > 2147483647 - {needed} THEN\n")
+    f.write(f"        RAISE EXCEPTION 'cannot upgrade {table_name}: custom id leaves insufficient serial capacity for {needed} rows';\n")
+    f.write("    END IF;\n")
+    f.write("    EXECUTE pg_catalog.format('SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END FROM %s', seq_name) INTO seq_next;\n")
+    f.write(f"    IF seq_next < min_safe OR seq_next > 2147483647 - {needed} THEN\n")
+    f.write("        EXECUTE pg_catalog.format('ALTER SEQUENCE %s RESTART WITH %s', seq_name, min_safe);\n")
+    f.write("    END IF;\nEND $seq_sync$;\n\n")
+
+
 def generate_br_lex_sql(output_path: str):
     """Generates sql/23_br_lex.sql with Brazilian thoroughfares, units, and connectors."""
     entries = []
@@ -459,6 +475,7 @@ def generate_br_lex_sql(output_path: str):
         f.write("    ALTER COLUMN stdword SET NOT NULL,\n")
         f.write("    ALTER COLUMN token SET NOT NULL,\n")
         f.write("    ALTER COLUMN is_custom SET NOT NULL;\n\n")
+        write_sequence_sync(f, "br_lex", len(unique_entries))
         f.write("-- Default is_custom to false for shipped entries\n")
         f.write("ALTER TABLE br_lex ALTER COLUMN is_custom SET DEFAULT false;\n\n")
         
@@ -555,6 +572,7 @@ def generate_br_gaz_sql(output_path: str, ibge_data: list):
         f.write("    ALTER COLUMN stdword SET NOT NULL,\n")
         f.write("    ALTER COLUMN token SET NOT NULL,\n")
         f.write("    ALTER COLUMN is_custom SET NOT NULL;\n\n")
+        write_sequence_sync(f, "br_gaz", len(unique_gaz))
         f.write("-- Default is_custom to false for shipped entries\n")
         f.write("ALTER TABLE br_gaz ALTER COLUMN is_custom SET DEFAULT false;\n\n")
         
@@ -934,6 +952,7 @@ def generate_br_rules_sql(output_path: str):
         f.write("ALTER TABLE br_rules\n")
         f.write("    ALTER COLUMN rule SET NOT NULL,\n")
         f.write("    ALTER COLUMN is_custom SET NOT NULL;\n\n")
+        write_sequence_sync(f, "br_rules", len(rules))
         f.write("-- Default is_custom to false for shipped entries\n")
         f.write("ALTER TABLE br_rules ALTER COLUMN is_custom SET DEFAULT false;\n\n")
         

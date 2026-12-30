@@ -24,6 +24,24 @@ ALTER TABLE br_lex
     ALTER COLUMN token SET NOT NULL,
     ALTER COLUMN is_custom SET NOT NULL;
 
+DO $seq_sync$
+DECLARE
+    seq_name text := pg_catalog.pg_get_serial_sequence('br_lex', 'id');
+    min_safe bigint;
+    seq_next bigint;
+BEGIN
+    IF seq_name IS NULL THEN RETURN; END IF;
+    LOCK TABLE br_lex IN EXCLUSIVE MODE;
+    SELECT GREATEST(COALESCE(max(id)::bigint + 1, 1), 1) INTO min_safe FROM br_lex;
+    IF min_safe > 2147483647 - 269 THEN
+        RAISE EXCEPTION 'cannot upgrade br_lex: custom id leaves insufficient serial capacity for 269 rows';
+    END IF;
+    EXECUTE pg_catalog.format('SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END FROM %s', seq_name) INTO seq_next;
+    IF seq_next < min_safe OR seq_next > 2147483647 - 269 THEN
+        EXECUTE pg_catalog.format('ALTER SEQUENCE %s RESTART WITH %s', seq_name, min_safe);
+    END IF;
+END $seq_sync$;
+
 -- Default is_custom to false for shipped entries
 ALTER TABLE br_lex ALTER COLUMN is_custom SET DEFAULT false;
 
