@@ -9,8 +9,9 @@ usage() {
 	cat <<EOF
 Usage: ${0##*/} [--repo PATH] [-j JOBS|--jobs JOBS] [--help]
 
-Run cppcheck static analysis (including the noGoto and noStatementMacro addon rules)
-across address_standardizer C sources.
+Run cppcheck static analysis (including the noGoto, noStatementMacro,
+noVolatile, noAsm, and noFloatBitCast addon rules) across address_standardizer
+C sources.
 EOF
 }
 
@@ -40,18 +41,24 @@ cd "$repo"
 jobs=${jobs:-$(nproc 2>/dev/null || echo 1)}
 cfg=$tools/cppcheck
 
+cppflags=(
+	--library="$cfg/address_standardizer.cfg"
+	-UWIN32
+	-U_WIN32
+	-Isrc
+)
+printf -v ADDRSTD_CPPCHECK_FLAGS '%s\n' "${cppflags[@]}"
+export ADDRSTD_CPPCHECK_FLAGS
+
 exec cppcheck \
 	-j"$jobs" \
 	--quiet \
 	--max-configs=12 \
-	--library="$cfg/address_standardizer.cfg" \
+	"${cppflags[@]}" \
 	--addon="$cfg/address_standardizer.py" \
 	--enable=warning,performance,portability,information \
 	--inline-suppr \
 	--suppressions-list="$cfg/suppressions.txt" \
 	--error-exitcode=1 \
-	-UWIN32 \
-	-U_WIN32 \
-	-I src \
 	src \
 	test/rules_api_test.c

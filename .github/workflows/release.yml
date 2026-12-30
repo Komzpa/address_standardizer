@@ -5,6 +5,8 @@
 
 name: 'Release'
 
+permissions: {}
+
 on:
   push:
     tags:
@@ -14,6 +16,8 @@ jobs:
   release:
     name: 'Release on Tag'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     # Only run release on central repo
     if: github.repository == 'postgis/address_standardizer'

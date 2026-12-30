@@ -9,6 +9,7 @@
 #include "utils/memutils.h"
 #include "executor/spi.h"
 #include "utils/builtins.h"
+#include "utils/json.h"
 
 #undef DEBUG
 
@@ -143,6 +144,17 @@ debug_parse_rule_metadata(const char *rule_string, SYMB *rule_type, SYMB *rule_w
 	return true;
 }
 
+static void
+append_json_string(StringInfo buf, const char *str)
+{
+	if (!str)
+	{
+		appendStringInfoString(buf, "null");
+		return;
+	}
+	escape_json(buf, str);
+}
+
 /* Keep rule_string even when the trailing metadata is absent or malformed. */
 static void
 debug_append_rule_metadata(StringInfo result, const char *matched_rule_string)
@@ -160,19 +172,16 @@ debug_append_rule_metadata(StringInfo result, const char *matched_rule_string)
 		return;
 	}
 
-	appendStringInfo(result, ", \"rule_string\": %s", quote_identifier(matched_rule_string));
+	appendStringInfoString(result, ", \"rule_string\": ");
+	append_json_string(result, matched_rule_string);
 
 	if (debug_parse_rule_metadata(matched_rule_string, &rule_type, &rule_weight))
 	{
 		const char *rule_type_name = debug_rule_type_name(rule_type);
 
-		appendStringInfo(result,
-				 ", \"rule_type_code\": %d"
-				 ", \"rule_type\": %s"
-				 ", \"rule_weight\": %d",
-				 rule_type,
-				 quote_identifier(rule_type_name),
-				 rule_weight);
+		appendStringInfo(result, ", \"rule_type_code\": %d, \"rule_type\": ", rule_type);
+		append_json_string(result, rule_type_name);
+		appendStringInfo(result, ", \"rule_weight\": %d", rule_weight);
 		return;
 	}
 
@@ -205,13 +214,13 @@ debug_append_input_tokens_json(StringInfo result, const STAND_PARAM *stand_param
 			if (need_comma)
 				appendStringInfoChar(result, ',');
 
-			appendStringInfo(result,
-					 "{\"pos\": %d,\"word\":%s,\"stdword\":%s,\"token\":%s,\"token-code\": %d}",
-					 lex_pos,
-					 quote_identifier(input_word),
-					 quote_identifier(mapped_word),
-					 quote_identifier(input_token),
-					 definition->Type);
+			appendStringInfo(result, "{\"pos\": %d,\"word\":", lex_pos);
+			append_json_string(result, input_word);
+			appendStringInfoString(result, ",\"stdword\":");
+			append_json_string(result, mapped_word);
+			appendStringInfoString(result, ",\"token\":");
+			append_json_string(result, input_token);
+			appendStringInfo(result, ",\"token-code\": %d}", definition->Type);
 			elog(DEBUG2,
 			     "\t(%d) stdword: %s, tok: %d (%s)\n",
 			     lex_pos,
@@ -274,17 +283,16 @@ debug_append_candidate_rule_tokens_json(StringInfo result,
 		appendStringInfo(rule_in, "%d", definition->Type);
 		appendStringInfo(rule_out, "%d", output_symbol);
 
-		appendStringInfo(result,
-				 "{\"pos\": %d,\"input-token-code\": %d,\"input-token\": %s,"
-				 "\"input-word\": %s,\"mapped-word\": %s,\"output-token-code\": %d,"
-				 "\"output-token\": %s}",
-				 lex_pos,
-				 definition->Type,
-				 quote_identifier(debug_safe_input_symbol_name(definition->Type)),
-				 quote_identifier(input_word),
-				 quote_identifier(mapped_word),
-				 output_symbol,
-				 quote_identifier(debug_safe_output_symbol_name(output_symbol)));
+		appendStringInfo(
+		    result, "{\"pos\": %d,\"input-token-code\": %d,\"input-token\": ", lex_pos, definition->Type);
+		append_json_string(result, input_token);
+		appendStringInfoString(result, ",\"input-word\": ");
+		append_json_string(result, input_word);
+		appendStringInfoString(result, ",\"mapped-word\": ");
+		append_json_string(result, mapped_word);
+		appendStringInfo(result, ",\"output-token-code\": %d,\"output-token\": ", output_symbol);
+		append_json_string(result, output_token);
+		appendStringInfoChar(result, '}');
 		elog(DEBUG2,
 		     "\t(%d) Input %d (%s) text %s mapped to output %d (%s)\n",
 		     lex_pos,
@@ -301,7 +309,6 @@ debug_append_candidate_rule_tokens_json(StringInfo result,
 	return candidate_has_sparse_tokens;
 }
 
-/* Attach the best matching stored rule row for a fully described candidate. */
 static void
 debug_lookup_matching_rule_json(StringInfo result,
 				const char *function_name,
@@ -315,19 +322,14 @@ debug_lookup_matching_rule_json(StringInfo result,
 
 	resetStringInfo(rule_stub);
 	appendStringInfo(rule_stub, "%s -1 %s -1 %%", rule_in->data, rule_out->data);
-	appendStringInfo(result, ", \"rule_stub_string\": %s", quote_identifier(rule_stub->data));
+	appendStringInfoString(result, ", \"rule_stub_string\": ");
+	append_json_string(result, rule_stub->data);
 
-	/*
-	 * Match the candidate token sequence against the rule table. The pattern
-	 * is reliable once the candidate sequence is complete, whether it stopped
-	 * on FAIL or by consuming all input lexemes.
-	 */
 	rule_values[0] = CStringGetDatum(rule_stub->data);
 	if (SPI_execute_plan(rule_plan, rule_values, NULL, true, 1) != SPI_OK_SELECT)
-	{
-		elog(ERROR, "%s: unexpected return (%d) from query execution: %s", function_name, SPI_result, rule_sql);
-		return;
-	}
+		ereport(ERROR,
+			(errcode(ERRCODE_INTERNAL_ERROR),
+			 errmsg("unexpected SPI return code %d while querying rules table", SPI_result)));
 
 	elog(DEBUG2, "%s: query success, sql: %s, parameter: %s", function_name, rule_sql, rule_stub->data);
 
@@ -341,15 +343,18 @@ debug_lookup_matching_rule_json(StringInfo result,
 		rule_value = SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 1, &isnull);
 		if (isnull)
 		{
-			elog(ERROR, "%s: rule lookup returned a NULL id for %s", function_name, rule_sql);
 			SPI_freetuptable(SPI_tuptable);
-			return;
+			ereport(
+			    ERROR,
+			    (errcode(ERRCODE_NULL_VALUE_NOT_ALLOWED), errmsg("rules table lookup returned NULL id")));
 		}
 
-		appendStringInfo(result, ", \"rule_id\": %d", DatumGetInt32(rule_value));
+		appendStringInfo(result, ", \"rule_id\": " INT64_FORMAT, DatumGetInt64(rule_value));
 		rule_value = SPI_getbinval(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 2, &isnull);
 		matched_rule_string = isnull ? NULL : TextDatumGetCString(rule_value);
 		debug_append_rule_metadata(result, matched_rule_string);
+		if (matched_rule_string)
+			pfree(matched_rule_string);
 		SPI_freetuptable(SPI_tuptable);
 		return;
 	}
@@ -429,10 +434,8 @@ append_debug_stdaddr_json(StringInfo result, const STDADDR *stdaddr)
 		if (need_comma)
 			appendStringInfoChar(result, ',');
 
-		appendStringInfo(result,
-				 "\"%s\": %s",
-				 stdaddr_fields[i].json_name,
-				 field_value ? quote_identifier(field_value) : "null");
+		appendStringInfo(result, "\"%s\": ", stdaddr_fields[i].json_name);
+		append_json_string(result, field_value);
 		need_comma = true;
 	}
 	appendStringInfoChar(result, '}');
@@ -443,69 +446,13 @@ append_debug_stdaddr_json(StringInfo result, const STDADDR *stdaddr)
  * rewrites its input buffer, so always hand it a private copy.
  */
 static ADDRESS *
-parse_address_input(const char *function_name, const char *raw_address)
+parse_address_input(const char *raw_address)
 {
-	ADDRESS *parsed_address;
-	char *parse_input;
-	HHash state_hash;
-	int err;
+	char *parse_input = raw_address ? pstrdup(raw_address) : NULL;
+	ADDRESS *parsed_address = parse_address_cstring(parse_input);
 
-	memset(&state_hash, 0, sizeof(state_hash));
-
-	err = load_state_hash(&state_hash);
-	if (err)
-	{
-		free_state_hash(&state_hash);
-		elog(ERROR, "%s: load_state_hash() failed(%d)!", function_name, err);
-		return NULL;
-	}
-
-	parse_input = raw_address ? pstrdup(raw_address) : NULL;
-	parsed_address = parseaddress(&state_hash, parse_input, &err);
-	free_state_hash(&state_hash);
 	if (parse_input)
 		pfree(parse_input);
-	if (!parsed_address)
-	{
-		elog(ERROR, "%s: parseaddress() failed!", function_name);
-		return NULL;
-	}
-
-	return parsed_address;
-}
-
-/*
- * Shared input preparation for the one-string SQL entry points. It returns the
- * parsed ADDRESS, materializes the micro string, and optionally renders a
- * macro display string for debug output.
- */
-static ADDRESS *
-parse_address_wrapper_input(const char *function_name, const char *raw_address, char **micro_out, StringInfo macro_out)
-{
-	ADDRESS *parsed_address = parse_address_input(function_name, raw_address);
-
-	if (parsed_address->street2)
-		elog(ERROR, "standardize_address() can not be passed an intersection.");
-	if (!parsed_address->address1)
-		elog(ERROR, "standardize_address() could not parse the address into components.");
-
-	*micro_out = pstrdup(parsed_address->address1);
-	if (macro_out)
-	{
-		const char *components[] = {
-		    parsed_address->city,
-		    parsed_address->st,
-		    parsed_address->zip,
-		    parsed_address->cc,
-		};
-
-		resetStringInfo(macro_out);
-		for (size_t i = 0; i < lengthof(components); i++)
-		{
-			if (components[i] && components[i][0] != '\0')
-				appendStringInfo(macro_out, "%s,", components[i]);
-		}
-	}
 	return parsed_address;
 }
 
@@ -526,6 +473,48 @@ build_postcode_component(const ADDRESS *parsed_address)
 }
 
 /*
+ * Shared input preparation for the one-string SQL entry points. It returns the
+ * parsed ADDRESS, materializes the micro string, and optionally renders a
+ * macro display string for debug output.
+ */
+static ADDRESS *
+parse_address_wrapper_input(const char *raw_address, char **micro_out, StringInfo macro_out)
+{
+	ADDRESS *parsed_address = parse_address_input(raw_address);
+
+	if (parsed_address->street2)
+		ereport(ERROR,
+			(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+			 errmsg("standardize_address cannot standardize an intersection")));
+	if (!parsed_address->address1)
+		ereport(ERROR,
+			(errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+			 errmsg("standardize_address could not parse the address into components")));
+
+	*micro_out = pstrdup(parsed_address->address1);
+	if (macro_out)
+	{
+		char *postcode = build_postcode_component(parsed_address);
+		const char *components[] = {
+		    parsed_address->city,
+		    parsed_address->st,
+		    postcode,
+		    parsed_address->cc,
+		};
+
+		resetStringInfo(macro_out);
+		for (size_t i = 0; i < lengthof(components); i++)
+		{
+			if (components[i] && components[i][0] != '\0')
+				appendStringInfo(macro_out, "%s,", components[i]);
+		}
+		if (postcode)
+			pfree(postcode);
+	}
+	return parsed_address;
+}
+
+/*
  * The explicit SQL macro argument models city/state/postcode text, not a full
  * address. parseaddress() mostly gives us that split already, but when a city
  * prefix is mistaken for address1 (for example "ST PAUL, MN 55105"), fold it
@@ -533,9 +522,9 @@ build_postcode_component(const ADDRESS *parsed_address)
  * inference here, because the caller did not supply a country field.
  */
 static ADDRESS *
-parse_macro_input(const char *function_name, const char *raw_macro)
+parse_macro_input(const char *raw_macro)
 {
-	ADDRESS *parsed_macro = parse_address_input(function_name, raw_macro);
+	ADDRESS *parsed_macro = parse_address_input(raw_macro);
 	bool has_macro_tail =
 	    (parsed_macro->st && parsed_macro->st[0] != '\0') || (parsed_macro->zip && parsed_macro->zip[0] != '\0');
 
@@ -557,18 +546,18 @@ parse_macro_input(const char *function_name, const char *raw_macro)
 	}
 
 	/*
-	 * State/postcode-only macros can still surface the state text in the city
-	 * slot. When the parser found a postcode but no explicit state, treat that
-	 * location fragment as the state component instead.
+	 * State/postcode-only macros can still surface a 2-letter state code in
+	 * the city slot. Promote only 2-letter codes so city-only macros such as
+	 * "Boston 02109" stay in the city component.
 	 */
 	if ((!parsed_macro->st || parsed_macro->st[0] == '\0') && parsed_macro->zip && parsed_macro->zip[0] != '\0')
 	{
-		if (parsed_macro->city && parsed_macro->city[0] != '\0')
+		if (parsed_macro->city && strlen(parsed_macro->city) == 2)
 		{
 			parsed_macro->st = parsed_macro->city;
 			parsed_macro->city = NULL;
 		}
-		else if (parsed_macro->address1 && parsed_macro->address1[0] != '\0' && !parsed_macro->num &&
+		else if (parsed_macro->address1 && strlen(parsed_macro->address1) == 2 && !parsed_macro->num &&
 			 !parsed_macro->street && !parsed_macro->street2)
 		{
 			parsed_macro->st = parsed_macro->address1;
@@ -576,7 +565,8 @@ parse_macro_input(const char *function_name, const char *raw_macro)
 		}
 	}
 
-	parsed_macro->cc = NULL;
+	if (!parsed_macro->explicit_country)
+		parsed_macro->cc = NULL;
 	return parsed_macro;
 }
 
@@ -617,32 +607,42 @@ debug_standardize_address(PG_FUNCTION_ARGS)
 	{
 		appendStringInfoString(macro, text_to_cstring(PG_GETARG_TEXT_P(4)));
 		if (macro->len > 0)
-			parsed_macro = parse_macro_input(__func__, macro->data);
+			parsed_macro = parse_macro_input(macro->data);
 	}
 	else
 	{
-		parsed_address = parse_address_wrapper_input(__func__, micro, &micro, macro);
+		parsed_address = parse_address_wrapper_input(micro, &micro, macro);
 	}
 
-	appendStringInfo(result, "\"micro\":%s,\"macro\":%s,", quote_identifier(micro), quote_identifier(macro->data));
+	appendStringInfoString(result, "\"micro\":");
+	append_json_string(result, micro);
+	appendStringInfoString(result, ",\"macro\":");
+	append_json_string(result, macro->data);
+	appendStringInfoChar(result, ',');
 
 	std = GetStdUsingFCInfo(fcinfo, lextab, gaztab, rultab);
 	if (!std)
-	{
-		elog(ERROR, "%s failed to create the address standardizer object!", __func__);
-	}
+		ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg("could not create address standardizer")));
 
 	if (parsed_address)
 	{
+		char *postcode = build_postcode_component(parsed_address);
+
 		elog(DEBUG2, "%s: calling std_standardize('%s', ...)", __func__, micro);
 		stdaddr = std_standardize(
-		    std, micro, parsed_address->city, parsed_address->st, parsed_address->zip, parsed_address->cc, 0);
+		    std, micro, parsed_address->city, parsed_address->st, postcode, parsed_address->cc, 0);
+		if (postcode)
+			pfree(postcode);
 	}
 	else if (parsed_macro)
 	{
+		char *postcode = build_postcode_component(parsed_macro);
+
 		elog(DEBUG2, "%s: calling std_standardize('%s', ... parsed macro)", __func__, micro);
-		stdaddr = std_standardize(
-		    std, micro, parsed_macro->city, parsed_macro->st, parsed_macro->zip, parsed_macro->cc, 0);
+		stdaddr =
+		    std_standardize(std, micro, parsed_macro->city, parsed_macro->st, postcode, parsed_macro->cc, 0);
+		if (postcode)
+			pfree(postcode);
 	}
 	else
 	{
@@ -653,101 +653,101 @@ debug_standardize_address(PG_FUNCTION_ARGS)
 	{
 		bool need_rule_comma = false;
 		STAND_PARAM *stand_param = std->misc_stand;
-		STZ_PARAM *stz_info = stand_param->stz_info;
-		STZ **stz_list = stz_info->stz_array;
-		int stz_count = stz_info->stz_list_size;
-		StringInfoData rule_in;
-		StringInfoData rule_out;
-		StringInfoData rule_stub;
-		StringInfo rule_sql;
-		SPIPlanPtr rule_plan = NULL;
-		Oid rule_argtypes[1] = {CSTRINGOID};
-		int spi_connect_result;
 
 		elog(DEBUG2, "%s back from fetch_stdaddr", __func__);
-		initStringInfo(&rule_in);
-		initStringInfo(&rule_out);
-		initStringInfo(&rule_stub);
-
-		elog(DEBUG2, "Input tokenization candidates:\n");
-		debug_append_input_tokens_json(result, stand_param);
+		if (stand_param)
+		{
+			elog(DEBUG2, "Input tokenization candidates:\n");
+			debug_append_input_tokens_json(result, stand_param);
+		}
+		else
+		{
+			appendStringInfoString(result, "\"input_tokens\":[]");
+		}
 
 		appendStringInfoString(result, ", \"rules\":[");
-		rule_sql = makeStringInfo();
+		if (stand_param && stdaddr && stand_param->stz_info && stand_param->stz_info->stz_list_size > 0)
 		{
-			char *safe_rultab = resolve_and_quote_tabname(rultab);
+			STZ_PARAM *stz_info = stand_param->stz_info;
+			STZ **stz_list = stz_info->stz_array;
+			int stz_count = stz_info->stz_list_size;
+			StringInfoData rule_in;
+			StringInfoData rule_out;
+			StringInfoData rule_stub;
+			StringInfo rule_sql;
+			char *safe_rultab;
+			SPIPlanPtr rule_plan = NULL;
+			Oid rule_argtypes[1] = {CSTRINGOID};
+			int spi_connect_result;
+
+			initStringInfo(&rule_in);
+			initStringInfo(&rule_out);
+			initStringInfo(&rule_stub);
+			rule_sql = makeStringInfo();
+			safe_rultab = resolve_and_quote_tabname(rultab);
 			if (!safe_rultab)
-				elog(ERROR, "%s: rules table \"%s\" does not exist", __func__, rultab);
-			appendStringInfo(rule_sql, "SELECT id, rule FROM %s WHERE rule LIKE $1::varchar", safe_rultab);
-		}
+				ereport(ERROR,
+					(errcode(ERRCODE_UNDEFINED_TABLE),
+					 errmsg("rules table \"%s\" does not exist", rultab)));
+			appendStringInfo(rule_sql,
+					 "SELECT id::bigint, rule FROM %s WHERE rule LIKE $1::varchar ORDER BY id",
+					 safe_rultab);
 
-		spi_connect_result = SPI_connect();
-		if (spi_connect_result != SPI_OK_CONNECT)
-		{
-			elog(ERROR, "%s: Could not connect to the SPI manager", __func__);
-			return -1;
-		}
-		rule_plan = SPI_prepare(rule_sql->data, 1, rule_argtypes);
-		if (!rule_plan)
-		{
-			elog(ERROR,
-			     "%s: unexpected return (%d) from query preparation: %s, (%d)",
-			     __func__,
-			     SPI_result,
-			     rule_sql->data,
-			     SPI_ERROR_UNCONNECTED);
-			return -1;
-		}
-		SPI_keepplan(rule_plan);
-
-		for (int stz_no = 0; stz_no < stz_count; stz_no++)
-		{
-			bool candidate_has_sparse_tokens;
-			STZ *candidate = stz_list[stz_no];
-
-			if (need_rule_comma)
-				appendStringInfoChar(result, ',');
-
-			need_rule_comma = true;
-
-			elog(DEBUG2, "Raw standardization %d with score %f:\n", stz_no, candidate->score);
-			appendStringInfo(result, "{\"score\": %f,", candidate->score);
-			appendStringInfo(result, "\"raw_score\": %f,", candidate->raw_score);
-			appendStringInfo(result, "\"no\": %d,", stz_no);
-
-			candidate_has_sparse_tokens = debug_append_candidate_rule_tokens_json(
-			    result, &rule_in, &rule_out, stand_param, candidate);
-			/*
-			 * This implementation only treats the rule-table lookup as reliable
-			 * when the candidate covers every lexeme position it claims to
-			 * describe. Sparse candidates may still be informative in debug
-			 * output, but a prefix lookup may bind them to an unrelated stored
-			 * rule row.
-			 */
-			if (!candidate_has_sparse_tokens)
+			spi_connect_result = SPI_connect();
+			if (spi_connect_result != SPI_OK_CONNECT)
+				ereport(ERROR,
+					(errcode(ERRCODE_INTERNAL_ERROR), errmsg("could not connect to SPI manager")));
+			rule_plan = SPI_prepare(rule_sql->data, 1, rule_argtypes);
+			if (!rule_plan)
 			{
-				debug_lookup_matching_rule_json(
-				    result, __func__, rule_sql->data, rule_plan, &rule_stub, &rule_in, &rule_out);
-			}
-			else
-			{
-				/*
-				 * Sparse or unterminated candidates may still be useful to inspect,
-				 * but their token stream is not complete enough for a trustworthy
-				 * rule-table lookup.
-				 */
-				appendStringInfoString(result,
-						       ", \"rule_stub_string\": null"
-						       ", \"rule_id\": null"
-						       ", \"rule_string\": null"
-						       ", \"rule_type_code\": null"
-						       ", \"rule_type\": null"
-						       ", \"rule_weight\": null");
+				SPI_finish();
+				ereport(ERROR,
+					(errcode(ERRCODE_INTERNAL_ERROR),
+					 errmsg("could not prepare rules lookup query (SPI error %d)", SPI_result)));
 			}
 
-			appendStringInfoChar(result, '}');
+			for (int stz_no = 0; stz_no < stz_count; stz_no++)
+			{
+				bool candidate_has_sparse_tokens;
+				STZ *candidate = stz_list[stz_no];
+
+				if (need_rule_comma)
+					appendStringInfoChar(result, ',');
+
+				need_rule_comma = true;
+
+				elog(DEBUG2, "Raw standardization %d with score %f:\n", stz_no, candidate->score);
+				appendStringInfo(result, "{\"score\": %f,", candidate->score);
+				appendStringInfo(result, "\"raw_score\": %f,", candidate->raw_score);
+				appendStringInfo(result, "\"no\": %d,", stz_no);
+
+				candidate_has_sparse_tokens = debug_append_candidate_rule_tokens_json(
+				    result, &rule_in, &rule_out, stand_param, candidate);
+				if (!candidate_has_sparse_tokens)
+				{
+					debug_lookup_matching_rule_json(result,
+									__func__,
+									rule_sql->data,
+									rule_plan,
+									&rule_stub,
+									&rule_in,
+									&rule_out);
+				}
+				else
+				{
+					appendStringInfoString(result,
+							       ", \"rule_stub_string\": null"
+							       ", \"rule_id\": null"
+							       ", \"rule_string\": null"
+							       ", \"rule_type_code\": null"
+							       ", \"rule_type\": null"
+							       ", \"rule_weight\": null");
+				}
+
+				appendStringInfoChar(result, '}');
+			}
+			SPI_finish();
 		}
-		SPI_finish();
 	}
 	appendStringInfoChar(result, ']');
 	elog(DEBUG2, "%s: setup values json", __func__);
@@ -831,7 +831,9 @@ standardize_address(PG_FUNCTION_ARGS)
 
 	DBG("calling RelationNameGetTupleDesc");
 	if (get_call_result_type(fcinfo, NULL, &tuple_desc) != TYPEFUNC_COMPOSITE)
-		elog(ERROR, "standardize_address() was called in a way that cannot accept record as a result");
+		ereport(ERROR,
+			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			 errmsg("function returning record called in context that cannot accept type record")));
 
 	BlessTupleDesc(tuple_desc);
 	attinmeta = TupleDescGetAttInMetadata(tuple_desc);
@@ -839,10 +841,10 @@ standardize_address(PG_FUNCTION_ARGS)
 	DBG("calling GetStdUsingFCInfo(fcinfo, '%s', '%s', '%s')", lextab, gaztab, rultab);
 	std = GetStdUsingFCInfo(fcinfo, lextab, gaztab, rultab);
 	if (!std)
-		elog(ERROR, "standardize_address() failed to create the address standardizer object!");
+		ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg("could not create address standardizer")));
 
 	if (macro && macro[0] != '\0')
-		parsed_macro = parse_macro_input(__func__, macro);
+		parsed_macro = parse_macro_input(macro);
 
 	if (parsed_macro)
 	{
@@ -909,18 +911,20 @@ standardize_address1(PG_FUNCTION_ARGS)
 
 	DBG("calling RelationNameGetTupleDesc");
 	if (get_call_result_type(fcinfo, NULL, &tuple_desc) != TYPEFUNC_COMPOSITE)
-		elog(ERROR, "standardize_address() was called in a way that cannot accept record as a result");
+		ereport(ERROR,
+			(errcode(ERRCODE_FEATURE_NOT_SUPPORTED),
+			 errmsg("function returning record called in context that cannot accept type record")));
 
 	BlessTupleDesc(tuple_desc);
 	attinmeta = TupleDescGetAttInMetadata(tuple_desc);
 
-	parsed_address = parse_address_wrapper_input(__func__, addr, &micro, NULL);
+	parsed_address = parse_address_wrapper_input(addr, &micro, NULL);
 	postcode = build_postcode_component(parsed_address);
 
 	DBG("calling GetStdUsingFCInfo(fcinfo, '%s', '%s', '%s')", lextab, gaztab, rultab);
 	std = GetStdUsingFCInfo(fcinfo, lextab, gaztab, rultab);
 	if (!std)
-		elog(ERROR, "standardize_address() failed to create the address standardizer object!");
+		ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg("could not create address standardizer")));
 
 	DBG("calling std_standardize('%s', ...)", micro);
 	stdaddr =

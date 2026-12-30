@@ -206,6 +206,12 @@ standardize_field(STAND_PARAM *stand, char *in_str, int client_start_state)
 	}
 #endif
 	stand->start_state = client_start_state;
+	stand->LexNum = 0;
+	if (stand->stz_info)
+	{
+		stand->stz_info->stz_list_size = 0;
+		stand->stz_info->last_stz_output = FAIL;
+	}
 	initialize_morphs(stand);
 	if (!scan_string(stand, in_str))
 	{
@@ -222,7 +228,7 @@ scan_string(STAND_PARAM *stand, char *in_str)
 	{
 		char a = *src;
 		/* Process scanned tokens when input ends. */
-		if ((a == '\n') || (a == SENTINEL))
+		if (a == SENTINEL)
 		{
 			return process_input(stand);
 		}
@@ -366,7 +372,7 @@ scan_word(STAND_PARAM *stand, char *input)
 static char *
 scan_next(STAND_PARAM *stand, char *input)
 {
-	static const char spacers[] = " \\-.)}>_";
+	static const char spacers[] = " \\-.)}>_\n\r";
 	char a = *input;
 
 	if (a == ',' || a == '\t' || a == ';')
@@ -445,7 +451,7 @@ std_use_lex(STANDARDIZER *std, LEXICON *lex)
 	lex_free(lex);
 	if (!setup_default_defs(std->pagc_p))
 		return FALSE;
-	return install_def_block_table(std->pagc_p->addr_lexicon, std->pagc_p->process_errors);
+	return install_def_block_table(std->pagc_p);
 }
 
 int
@@ -638,6 +644,13 @@ std_standardize_mm(STANDARDIZER *std, char *micro, char *macro, int options)
 	if (stand_address == NULL)
 		return NULL;
 
+	stand_address->LexNum = 0;
+	if (stand_address->stz_info)
+	{
+		stand_address->stz_info->stz_list_size = 0;
+		stand_address->stz_info->last_stz_output = FAIL;
+	}
+
 	if (!micro || IS_BLANK(micro))
 	{
 		pagc_error(std->err_p, "std_standardize_mm: micro attribute to standardize!");
@@ -728,7 +741,10 @@ std_standardize(STANDARDIZER *std,
 		const char *country,
 		int options)
 {
-	const char *components[4] = {city, state, postcode, country};
+	/* Omit country from macro text so ISO codes matching US state
+	 * abbreviations (e.g. DE, IN) are not re-tokenized as states;
+	 * apply_component_values_to_stdaddr() restores country directly. */
+	const char *components[3] = {city, state, postcode};
 	char *macro = NULL;
 	char *write_ptr;
 	STDADDR *stdaddr;
@@ -807,7 +823,7 @@ init_stand_process(PAGC_GLOBAL *pagc_global,
 	{
 		return FALSE;
 	}
-	return install_def_block_table(pagc_global->addr_lexicon, pagc_global->process_errors);
+	return install_def_block_table(pagc_global);
 }
 
 #endif
@@ -845,7 +861,7 @@ init_stand_context(PAGC_GLOBAL *global, ERR_PARAM *errors, int exhaustive_flag)
 		return NULL;
 
 	stand->stz_info = create_segments(errors);
-	if (stand->stz_info != NULL)
+	if (stand->stz_info)
 		stand->standard_fields = pagc_calloc_2d(MAXOUTSYM, MAXFLDLEN, sizeof(char), errors);
 	if (stand->standard_fields == NULL)
 	{
@@ -862,6 +878,7 @@ init_stand_context(PAGC_GLOBAL *global, ERR_PARAM *errors, int exhaustive_flag)
 	stand->gaz_lexicon = global->gaz_lexicon;
 #endif
 	stand->default_def = global->default_def;
+	stand->def_block_defs = global->def_block_defs;
 	return stand;
 }
 

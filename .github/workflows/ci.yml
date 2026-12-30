@@ -36,7 +36,20 @@ jobs:
         make && make install
 
     - name: 'Test'
-      run: PGUSER=postgres make installcheck installcheck-latin1 || (cat regression.diffs && false)
+      run: |
+        PGUSER=postgres make installcheck installcheck-latin1 || (test -f test/regression.diffs && cat test/regression.diffs; false)
+        if [ "${{ matrix.pg }}" -ge 18 ]; then
+          chmod -R a+rwX test
+          su -s /bin/sh postgres -c "PGUSER=postgres make check" || (test -f test/regression.diffs && cat test/regression.diffs; false)
+        fi
+
+    - name: 'Test rules API (ASan + UBSan)'
+      run: |
+        rm -f test/rules_api_test
+        make test/rules_api_test \
+          CFLAGS="-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer" \
+          LDFLAGS="-fsanitize=address,undefined"
+        ./test/rules_api_test
 
     - name: 'Test BR data generate'
       run: PGUSER=postgres make test-br-data-generator

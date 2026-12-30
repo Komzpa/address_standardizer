@@ -5,11 +5,16 @@
 -- ==========================================================================
 
 CREATE TABLE IF NOT EXISTS br_rules (
-    id serial, rule text, is_custom boolean NOT NULL DEFAULT true, CONSTRAINT pk_br_rules PRIMARY KEY(id)
+    id serial, rule text NOT NULL, is_custom boolean NOT NULL DEFAULT true, CONSTRAINT pk_br_rules PRIMARY KEY(id)
 );
 
 -- Upgrade protection for custom entries
 DELETE FROM br_rules WHERE is_custom = false;
+
+-- Enforce NOT NULL constraints on upgraded tables.
+ALTER TABLE br_rules
+    ALTER COLUMN rule SET NOT NULL,
+    ALTER COLUMN is_custom SET NOT NULL;
 
 -- Default is_custom to false for shipped entries
 ALTER TABLE br_rules ALTER COLUMN is_custom SET DEFAULT false;

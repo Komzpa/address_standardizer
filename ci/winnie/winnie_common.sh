@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Common code for all winnie scripts
 #
 # TODO: add more shared code, I guess
@@ -27,7 +28,7 @@ export PCRE2_PATH=${PROJECTS}/pcre2/rel-pcre2-${PCRE2_VER}w${OS_BUILD}${GCC_TYPE
 
 
 export LZ4_PATH=${PROJECTS}/lz4/rel-lz4-${LZ4_VER}w${OS_BUILD}${GCC_TYPE}
-echo ${PATH}
+echo "${PATH}"
 
 PATH="/mingw64/bin:/usr/local/bin:/usr/bin:/bin:/c/Windows/System32:/usr/bin/site_perl:/usr/bin/vendor_perl:/usr/bin/core_perl"
 
@@ -44,9 +45,9 @@ fi;
 
 #export WORKSPACE=`pwd`
 export WORKSPACE=${SOURCE_FOLDER}
-echo Workspace is: $WORKSPACE
+echo "Workspace is: $WORKSPACE"
 
-echo PATH BEFORE: $PATH
+echo "PATH BEFORE: $PATH"
 
 export PGUSER=postgres
 #export GEOS_VER=3.4.0dev
@@ -55,7 +56,7 @@ export PGPATH=${PROJECTS}/postgresql/rel/pg${PG_VER}w${OS_BUILD}${GCC_TYPE}
 export PGPATHEDB=${PROJECTS}/postgresql/rel/pg${PG_VER}w${OS_BUILD}${GCC_TYPE}edb
 
 export PATH="${PGPATH}/bin:${PGPATH}/lib:${PATH}"
-CPPFLAGS="-I${PGPATH}/include"
+export CPPFLAGS="-I${PGPATH}/include"
 
 #add lz4
 export PATH="${LZ4_PATH}/bin:${LZ4_PATH}/lib:${PATH}"
@@ -65,14 +66,12 @@ export PATH="${PCRE2_PATH}/bin:${PATH}"
 
 export SHLIB_LINK="-static-libstdc++ -lstdc++ -Wl,-Bdynamic -lm"
 
-CPPFLAGS="-I${PGPATH}/include"
-
-
 #
 # To set the version,from control file if not passed in
 #
 if  [[ "${AS_VER}" == '' ]] ; then
-	export AS_VER=$(shell grep default address_standardizer.control | cut -f2 -d'=' | tr -d "' ")
+	AS_VER=$(grep default address_standardizer.control | cut -f2 -d'=' | tr -d "' ")
+	export AS_VER
 fi;
 
 echo "PATH AFTER: $PATH"

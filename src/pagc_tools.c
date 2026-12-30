@@ -136,11 +136,19 @@ char_append(const char *div, char *dest, const char *src, int max_wid)
 
 const char *
 out_symb_name(int i)
-{ return OutSymbNames[i]; }
+{
+	if (i < 0 || (size_t)i >= sizeof(OutSymbNames) / sizeof(OutSymbNames[0]))
+		return NULL;
+	return OutSymbNames[i];
+}
 
 const char *
 in_symb_name(int i)
-{ return InSymbNames[i]; }
+{
+	if (i < 0 || (size_t)i >= sizeof(InSymbNames) / sizeof(InSymbNames[0]))
+		return NULL;
+	return InSymbNames[i];
+}
 
 int
 out_symb_value(const char *src)
@@ -294,7 +302,9 @@ upper_case(char *d, const char *s)
 		nfc[nfc_length] = SENTINEL;
 		if (nfc_length >= MAXSTRLEN)
 		{
-			ereport(ERROR, (errmsg("normalized token exceeds maximum length")));
+			ereport(ERROR,
+				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				 errmsg("normalized token exceeds maximum length")));
 		}
 		s = nfc;
 		while ((*s != SENTINEL) && (d < end))
@@ -365,7 +375,9 @@ upper_case(char *d, const char *s)
 		upper = str_toupper(s, strlen(s), DEFAULT_COLLATION_OID);
 		if (strlen(upper) >= MAXSTRLEN)
 		{
-			ereport(ERROR, (errmsg("uppercased token exceeds maximum length")));
+			ereport(ERROR,
+				(errcode(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				 errmsg("uppercased token exceeds maximum length")));
 		}
 		strlcpy(d, upper, MAXSTRLEN);
 		pfree(upper);
@@ -403,12 +415,14 @@ fast_reverse_endian(char *location_to_reverse, int bytes_to_reverse)
 void
 append_string_to_max(char *dest_buf_start, const char *src_str_start, int buf_size)
 {
-
-	char a;
 	char *d_ptr;
-	const char *s_ptr;
 	char *buf_end;
+	size_t src_len;
+	size_t avail;
+	size_t copy_len;
 
+	if (buf_size <= 0)
+		return;
 	buf_end = dest_buf_start + buf_size - 1;
 
 	/* move to the end without reading beyond a full destination */
@@ -430,12 +444,23 @@ append_string_to_max(char *dest_buf_start, const char *src_str_start, int buf_si
 		return;
 #endif
 	}
-	s_ptr = src_str_start;
-	while (((a = *s_ptr++) != SENTINEL) && (d_ptr != buf_end))
+	avail = (size_t)(buf_end - d_ptr);
+	src_len = strlen(src_str_start);
+	if (src_len > avail)
 	{
-		*d_ptr++ = a;
+#ifndef PAGC_STANDALONE
+		copy_len = (size_t)pg_mbcliplen(src_str_start, (int)src_len, (int)avail);
+#else
+		copy_len = avail;
+#endif
 	}
-	*d_ptr = SENTINEL;
+	else
+	{
+		copy_len = src_len;
+	}
+	if (copy_len > 0)
+		memcpy(d_ptr, src_str_start, copy_len);
+	d_ptr[copy_len] = SENTINEL;
 }
 
 /* Determine the current working directory and path separator. */
@@ -463,7 +488,7 @@ establish_directory(char *c_w_d, char *p_s)
 
 #endif
 
-	if (isalpha(c_w_d[0]))
+	if (isalpha((unsigned char)c_w_d[0]))
 	{
 
 		/* Drive letter, colon, directory separator. */

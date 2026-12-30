@@ -57,6 +57,7 @@ typedef struct address_struct {
 	char *zip;
 	char *zipplus;
 	char *cc;
+	bool explicit_country;
 	double lat;
 	double lon;
 } ADDRESS;
@@ -67,9 +68,9 @@ int match(const char *pattern, const char *s, int *ovect, int options);
 const char *country_code_from_name(const char *country_name);
 bool strip_explicit_country_token(char *s, char *country_code);
 ADDRESS *parseaddress(HHash *stH, char *s, int *err);
+ADDRESS *parse_address_cstring(char *s);
 int load_state_hash(HHash *stH);
 void free_state_hash(HHash *stH);
-void free_address(ADDRESS *a);
 
 /*
  *  ERRORS

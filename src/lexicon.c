@@ -180,7 +180,7 @@ convert_field(char *buf, char *inp)
 
 	BLANK_STRING(d);
 	/* Leading whitespace terminates reading. */
-	if (isspace(*s))
+	if (isspace((unsigned char)*s))
 		return NULL;
 	while ((c = *s++) != SENTINEL)
 	{
@@ -317,10 +317,16 @@ add_dict_entry(ERR_PARAM *err_p, ENTRY **hash_table, char *lookup_str, int def_n
 	}
 
 	hash_index = calc_hash(lookup_str);
+	entry->DefList = create_def(token, standard_str, def_num, FALSE, err_p);
+	if (!entry->DefList)
+	{
+		free(entry->Lookup);
+		free(entry);
+		return ERR_FAIL;
+	}
 	entry->Next = hash_table[hash_index];
 	hash_table[hash_index] = entry;
-	entry->DefList = create_def(token, standard_str, def_num, FALSE, err_p);
-	return entry->DefList ? TRUE : ERR_FAIL;
+	return TRUE;
 }
 
 /* Append a definition to E; returns FALSE if type t already exists or ERR_FAIL on OOM. */
