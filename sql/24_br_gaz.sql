@@ -6,14 +6,22 @@
 
 CREATE TABLE IF NOT EXISTS br_gaz (
     id serial,
-    seq integer,
-    word text,
-    stdword text,
-    token integer, is_custom boolean NOT NULL DEFAULT true, CONSTRAINT pk_br_gaz PRIMARY KEY(id)
+    seq integer NOT NULL,
+    word text NOT NULL,
+    stdword text NOT NULL,
+    token integer NOT NULL, is_custom boolean NOT NULL DEFAULT true, CONSTRAINT pk_br_gaz PRIMARY KEY(id)
 );
 
 -- Upgrade protection for custom entries
 DELETE FROM br_gaz WHERE is_custom = false;
+
+-- Enforce NOT NULL constraints on upgraded tables.
+ALTER TABLE br_gaz
+    ALTER COLUMN seq SET NOT NULL,
+    ALTER COLUMN word SET NOT NULL,
+    ALTER COLUMN stdword SET NOT NULL,
+    ALTER COLUMN token SET NOT NULL,
+    ALTER COLUMN is_custom SET NOT NULL;
 
 -- Default is_custom to false for shipped entries
 ALTER TABLE br_gaz ALTER COLUMN is_custom SET DEFAULT false;
