@@ -655,6 +655,16 @@ house_num|name|suftype|unit
 123|MAIN|STREET|# A
 123|MAIN|STREET|# E
 (2 rows)
+-- Adding a BRASIL nation alias to a US/CA gazetteer must not trigger raw BR macro mode.
+CREATE TEMP VIEW us_gaz_with_brasil AS
+	SELECT seq, word, stdword, token FROM us_gaz
+	UNION ALL
+	SELECT 1, 'BRASIL', 'BRASIL', 12;
+SELECT city, state, postcode, country
+FROM standardize_address('us_lex', 'us_gaz_with_brasil', 'us_rules', '1 Main St', 'Boston, MA 02108 United States');
+city|state|postcode|country
+BOSTON|MASSACHUSETTS|02108|US
+(1 row)
 \pset format aligned
 SELECT 'security_bounds_ok';
       ?column?      

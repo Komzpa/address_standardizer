@@ -446,6 +446,7 @@ SELECT (r->>'rule_id')::bigint AS numeric_rule_id
 FROM jsonb(debug_standardize_address('us_lex', 'us_gaz', 't_dbg_numeric_id_rules', '1 MAIN', '')) AS d,
      jsonb_array_elements(d->'rules') AS r
 WHERE (r->>'no')::int = 0;
+
 -- Encoding-aware state boundaries, NB province, ON/CA disambiguation, and # units.
 SELECT t.addr, p.city, p.state, p.country, p.zip
 FROM (VALUES
@@ -473,6 +474,15 @@ CROSS JOIN LATERAL parse_address(t.addr) AS p;
 SELECT s.house_num, s.name, s.suftype, s.unit
 FROM (VALUES ('123 Main St #A'), ('123 Main St #E')) AS t(addr)
 CROSS JOIN LATERAL standardize_address('us_lex', 'us_gaz', 'us_rules', t.addr, 'Boston, MA') AS s;
+
+-- Adding a BRASIL nation alias to a US/CA gazetteer must not trigger raw BR macro mode.
+CREATE TEMP VIEW us_gaz_with_brasil AS
+	SELECT seq, word, stdword, token FROM us_gaz
+	UNION ALL
+	SELECT 1, 'BRASIL', 'BRASIL', 12;
+SELECT city, state, postcode, country
+FROM standardize_address('us_lex', 'us_gaz_with_brasil', 'us_rules', '1 Main St', 'Boston, MA 02108 United States');
 \pset format aligned
+
 SELECT 'security_bounds_ok';
 -- End of security bounds regression.

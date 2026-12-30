@@ -58,6 +58,7 @@ void rules_free(RULES *rules);
 STANDARDIZER *std_init(void);
 int std_use_lex(STANDARDIZER *std, LEXICON *lex);
 int std_use_gaz(STANDARDIZER *std, LEXICON *gaz);
+bool std_gazetteer_has_nation(const STANDARDIZER *std, const char *nation);
 int std_use_rules(STANDARDIZER *std, RULES *rules);
 int std_ready_standardizer(STANDARDIZER *std);
 void std_free(STANDARDIZER *std);

@@ -115,7 +115,7 @@ conflicts with shipped rows before import).
 The extension supports datasets for different countries:
 
 * `address_standardizer_data_us`: United States address dataset (USPS based lexicon and gazetteer).
-* `address_standardizer_data_br`: Brazilian address dataset (IBGE / OpenStreetMap based lexicon, municipality and state gazetteer, and Brazilian address grammar rules).
+* `address_standardizer_data_br`: Brazilian address dataset (IBGE / OpenStreetMap based lexicon, municipality and state gazetteer, and Brazilian address grammar rules). Use the 5-argument `(micro, macro)` form of `standardize_address()` / `debug_standardize_address()` with this dataset so Brazilian macros are parsed by the BR gazetteer instead of the US/CA parser.
 
 ### Open Data Provenance for Brazil Dataset (`address_standardizer_data_br`)
 

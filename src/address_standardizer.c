@@ -484,6 +484,39 @@ parse_macro_input(const char *raw_macro)
 }
 
 /*
+ * Standardize a caller-supplied macro string. Brazilian gazetteers carry
+ * their own municipality, state, and nation entries, so pass the raw macro
+ * straight to std_standardize_mm() instead of running the US/CA parser.
+ */
+static bool
+should_use_raw_macro(const STANDARDIZER *std)
+{
+	return std_gazetteer_has_nation(std, "BRASIL") && !std_gazetteer_has_nation(std, "USA") &&
+	       !std_gazetteer_has_nation(std, "UNITED STATES") && !std_gazetteer_has_nation(std, "CANADA");
+}
+
+static STDADDR *
+standardize_macro_input(STANDARDIZER *std, char *micro, char *macro)
+{
+	if (macro && macro[0] != '\0' && !should_use_raw_macro(std))
+	{
+		ADDRESS *parsed_macro = parse_macro_input(macro);
+		char *postcode = build_postcode_component(parsed_macro);
+		STDADDR *stdaddr;
+
+		elog(DEBUG2, "%s: calling std_standardize('%s', ... parsed macro)", __func__, micro);
+		stdaddr =
+		    std_standardize(std, micro, parsed_macro->city, parsed_macro->st, postcode, parsed_macro->cc, 0);
+		if (postcode)
+			pfree(postcode);
+		return stdaddr;
+	}
+
+	elog(DEBUG2, "%s: calling std_standardize_mm('%s', '%s')", __func__, micro, macro ? macro : "");
+	return std_standardize_mm(std, micro, macro, 0);
+}
+
+/*
  * Diagnostic entry point that returns tokenization, rule matching, and the
  * final standardized address for either split or one-line input.
  */
@@ -500,7 +533,6 @@ debug_standardize_address(PG_FUNCTION_ARGS)
 	StringInfo macro = makeStringInfo();
 	STDADDR *stdaddr;
 	ADDRESS *parsed_address = NULL;
-	ADDRESS *parsed_macro = NULL;
 	StringInfo result = makeStringInfo();
 
 	elog(DEBUG2, "Start %s", __func__);
@@ -517,15 +549,9 @@ debug_standardize_address(PG_FUNCTION_ARGS)
 	micro = text_to_cstring(PG_GETARG_TEXT_P(3));
 
 	if ((PG_NARGS() > 4) && (!PG_ARGISNULL(4)))
-	{
 		appendStringInfoString(macro, text_to_cstring(PG_GETARG_TEXT_P(4)));
-		if (macro->len > 0)
-			parsed_macro = parse_macro_input(macro->data);
-	}
 	else
-	{
 		parsed_address = parse_address_wrapper_input(micro, &micro, macro);
-	}
 
 	appendStringInfoString(result, "\"micro\":");
 	append_json_string(result, micro);
@@ -547,20 +573,9 @@ debug_standardize_address(PG_FUNCTION_ARGS)
 		if (postcode)
 			pfree(postcode);
 	}
-	else if (parsed_macro)
-	{
-		char *postcode = build_postcode_component(parsed_macro);
-
-		elog(DEBUG2, "%s: calling std_standardize('%s', ... parsed macro)", __func__, micro);
-		stdaddr =
-		    std_standardize(std, micro, parsed_macro->city, parsed_macro->st, postcode, parsed_macro->cc, 0);
-		if (postcode)
-			pfree(postcode);
-	}
 	else
 	{
-		elog(DEBUG2, "%s: calling std_standardize_mm('%s', '%s')", __func__, micro, macro->data);
-		stdaddr = std_standardize_mm(std, micro, macro->data, 0);
+		stdaddr = standardize_macro_input(std, micro, macro->data);
 	}
 
 	{
@@ -698,8 +713,6 @@ standardize_address(PG_FUNCTION_ARGS)
 	STDADDR *stdaddr;
 	char **values;
 	HeapTuple tuple;
-	ADDRESS *parsed_macro = NULL;
-	char *postcode = NULL;
 
 	DBG("Start standardize_address");
 
@@ -723,21 +736,7 @@ standardize_address(PG_FUNCTION_ARGS)
 	if (!std)
 		ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg("could not create address standardizer")));
 
-	if (macro && macro[0] != '\0')
-		parsed_macro = parse_macro_input(macro);
-
-	if (parsed_macro)
-	{
-		postcode = build_postcode_component(parsed_macro);
-		DBG("calling std_standardize('%s', ... parsed macro)", micro);
-		stdaddr =
-		    std_standardize(std, micro, parsed_macro->city, parsed_macro->st, postcode, parsed_macro->cc, 0);
-	}
-	else
-	{
-		DBG("calling std_standardize_mm('%s', '%s')", micro, macro);
-		stdaddr = std_standardize_mm(std, micro, macro, 0);
-	}
+	stdaddr = standardize_macro_input(std, micro, macro);
 
 	DBG("back from fetch_stdaddr");
 
