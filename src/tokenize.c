@@ -55,7 +55,6 @@ static int is_ordinal_suffix(LEXEME *, LEXEME *, struct morph *, DEF **, char *)
 static int is_zip(STAND_PARAM *, DEF **, struct morph *);
 static void fix_mixed(STAND_PARAM *, DEF **, struct morph *);
 static void reunite_mixed(STAND_PARAM *, DEF **, struct morph *, char *);
-static void mark_hyphen_unit(int, LEXEME *, struct morph *, DEF **);
 static void numeric_tail(STAND_PARAM *, DEF **, struct morph *, char *);
 static DEF *new_defs(struct morph *, DEF **, ENTRY *, int, char *);
 static int set_lexeme(STAND_PARAM *, int, int, DEF *, char *);
@@ -307,7 +306,6 @@ process_lexeme(STAND_PARAM *s_p, int cur_m, int base_m)
 	/* Handle reactants and reunite broken alphanumeric strings */
 	reunite_mixed(s_p, d_p, morph_ptr, LTarget);
 
-	mark_hyphen_unit(s_p->LexNum, s_p->lex_vector, morph_ptr, d_p);
 	/* return position of next unprocessed morpheme */
 	return Ceiling + 1;
 }
@@ -389,7 +387,7 @@ is_ordinal_suffix(LEXEME *cur_lex_p, LEXEME *prev_lex_p, struct morph *morph_p, 
 	{
 		return TRUE;
 	}
-	else if ((!strcmp(LT, "TH")) && (isdigit(Ult)))
+	else if ((!strcmp(LT, "TH")) && (isdigit((unsigned char)Ult)))
 	{
 		if (Ult == '1' || Ult == '2' || Ult == '3')
 		{
@@ -431,7 +429,7 @@ is_zip(STAND_PARAM *s_p, DEF **d_p, struct morph *morph_p)
 		{
 			return FALSE;
 		}
-		if (isalpha(*cur_txt))
+		if (isalpha((unsigned char)*cur_txt))
 		{
 
 			return FALSE;
@@ -450,13 +448,13 @@ is_zip(STAND_PARAM *s_p, DEF **d_p, struct morph *morph_p)
 	{
 		return FALSE;
 	}
-	if (isdigit(*cur_txt))
+	if (isdigit((unsigned char)*cur_txt))
 	{
 		alt_state = TRUE;
 	}
 	else
 	{
-		if (isalpha(*cur_txt))
+		if (isalpha((unsigned char)*cur_txt))
 		{
 			alt_state = FALSE;
 		}
@@ -485,11 +483,11 @@ is_zip(STAND_PARAM *s_p, DEF **d_p, struct morph *morph_p)
 		{
 			/* if the current character is a number, then the
 			   previous string must be number + letter */
-			if (!isdigit(*cur_txt))
+			if (!isdigit((unsigned char)*cur_txt))
 			{
 				return FALSE;
 			}
-			if (!isalpha(*(cur_txt + 1)))
+			if (!isalpha((unsigned char)*(cur_txt + 1)))
 			{
 				return FALSE;
 			}
@@ -498,11 +496,11 @@ is_zip(STAND_PARAM *s_p, DEF **d_p, struct morph *morph_p)
 		{
 			/* The FSA: if the current character is a letter,
 			   then the previous string must be letter + number */
-			if (!isalpha(*cur_txt))
+			if (!isalpha((unsigned char)*cur_txt))
 			{
 				return FALSE;
 			}
-			if (!isdigit(*(cur_txt + 1)))
+			if (!isdigit((unsigned char)*(cur_txt + 1)))
 			{
 				return FALSE;
 			}
@@ -522,14 +520,14 @@ is_zip(STAND_PARAM *s_p, DEF **d_p, struct morph *morph_p)
 	   be a number, and vice versa */
 	if (alt_state)
 	{
-		if (!isalpha(*cur_txt))
+		if (!isalpha((unsigned char)*cur_txt))
 		{
 			return FALSE;
 		}
 	}
 	else
 	{
-		if (!isdigit(*cur_txt))
+		if (!isdigit((unsigned char)*cur_txt))
 		{
 			return FALSE;
 		}
@@ -551,12 +549,12 @@ is_zip(STAND_PARAM *s_p, DEF **d_p, struct morph *morph_p)
 	}
 	if (!alt_state)
 	{
-		if (!isalpha(*cur_txt))
+		if (!isalpha((unsigned char)*cur_txt))
 		{
 			return FALSE;
 		}
 	}
-	else if (!isdigit(*cur_txt))
+	else if (!isdigit((unsigned char)*cur_txt))
 	{
 		return FALSE;
 	}
@@ -637,28 +635,6 @@ reunite_mixed(STAND_PARAM *s_p, DEF **d_p, struct morph *morph_p, char *LT)
 	numeric_tail(s_p, d_p, morph_p, LT);
 
 	fix_mixed(s_p, d_p, morph_p); /* handle mixed identifiers */
-}
-
-/* If the second lexeme is a number following a hyphenated number, mark the first as DUNIT. */
-static void
-mark_hyphen_unit(int n, LEXEME *lex_p, struct morph *morph_p, DEF **def_ptr)
-{
-
-	LEXEME *cur_lex_p;
-
-	cur_lex_p = lex_p + n;
-	if ((n != 1) || (!find_def_type(cur_lex_p->DefList, NumberL, lengthof(NumberL))) ||
-	    (!find_def_type((cur_lex_p - 1)->DefList, NumberL, lengthof(NumberL))))
-	{
-		return;
-	}
-
-	cur_lex_p--;
-	if ((morph_p + cur_lex_p->EndMorph)->Term == 3)
-	{
-		/* overwrite the old deflist */
-		cur_lex_p->DefList = def_ptr[DUNIT];
-	}
 }
 
 /* Handle direction letters, fractions, and ordinals that immediately follow a number. */

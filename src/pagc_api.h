@@ -384,6 +384,8 @@ struct morph {
 	DEFDEF Sym;
 };
 
+#define NUM_DEF_BLOCKERS 2
+
 typedef struct stand_param {
 	int cur_morph;
 	int base_morph;
@@ -399,6 +401,7 @@ typedef struct stand_param {
 	ERR_PARAM *errors;
 	STZ_PARAM *stz_info; /* Allocated by create_segments(). */
 	DEF **default_def;
+	DEF **def_block_defs;
 	char **standard_fields;
 	struct morph morph_array[MAXMORPHS];
 	SYMB best_output[MAXLEX + 1];
@@ -473,6 +476,7 @@ typedef struct pagc_global {
 	int log_init;
 	RULE_PARAM *rules;
 	DEF **default_def;
+	DEF *def_block_defs[NUM_DEF_BLOCKERS];
 	ENTRY **addr_lexicon;
 	ENTRY **poi_lexicon;
 	ENTRY **gaz_lexicon; /* Gazetteer lexicon for MACRO start state. */
@@ -750,7 +754,7 @@ int sym_to_field(SYMB);
 void send_fields_to_stream(char **, FILE *, int, int);
 
 /* analyze.c */
-int install_def_block_table(ENTRY **, ERR_PARAM *);
+int install_def_block_table(PAGC_GLOBAL *);
 STZ_PARAM *create_segments(ERR_PARAM *);
 void destroy_segments(STZ_PARAM *);
 int get_next_stz(STAND_PARAM *, int);

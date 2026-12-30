@@ -50,24 +50,18 @@ bounded_lex_count(const STAND_PARAM *stand)
 { return Min(Max(stand->LexNum, FIRST_LEX_POS), MAXLEX - 1); }
 
 /* A lookup string with a particular standardization is prevented
-   from becoming associated with a particular output symbol */
-typedef struct def_blocker {
-	char *lookup;
-	char *standard;
+   from becoming associated with a particular output symbol. */
+typedef struct def_blocker_spec {
+	const char *lookup;
+	const char *standard;
 	SYMB output_symbol;
-	DEF *definition;
-} DEF_BLOCKER;
+} DEF_BLOCKER_SPEC;
 
-#define NUM_DEF_BLOCKERS 2
-
-/* When adding to this list, increment NUM_DEF_BLOCKERS for each new
-   entry. This list blocks the use of the lookup string (first entry)
-   as the standardization (second entry) as an output symbol (third)
-   binding to the definition (fourth entry). The fourth entry is
-   added at initialization after the lexicon is read into memory.
-   Thus ST is blocked as STREET as a pretype. This occurs if the
-   rule attempts to move ST (as SAINT) left from STREET into PRETYP. */
-static DEF_BLOCKER def_block_table[NUM_DEF_BLOCKERS] = {{"ST", "STREET", PRETYP, NULL}, {"ST", "STREET", CITY, NULL}};
+/* When adding to this list, increment NUM_DEF_BLOCKERS in pagc_api.h.
+   Each standardizer resolves matching DEF * pointers into its own
+   PAGC_GLOBAL::def_block_defs array after loading its lexicon.
+   Thus ST is blocked as STREET when used as PRETYP or CITY. */
+static const DEF_BLOCKER_SPEC def_block_specs[NUM_DEF_BLOCKERS] = {{"ST", "STREET", PRETYP}, {"ST", "STREET", CITY}};
 
 /* local prototypes */
 
@@ -131,36 +125,31 @@ static double load_value[NUMBER_OF_WEIGHTS] =
 static const char *rule_type_names[] = {"MACRO", "MICRO", "ARC", "CIVIC", "EXTRA"};
 #endif
 
-/* Process-level initialization for def_block_table; returns FALSE on error. */
+/* Per-standardizer initialization for def_block_defs; missing entries are left
+ * NULL so lexicons without "ST" -> "STREET" (such as br_lex) keep working. */
 int
-install_def_block_table(ENTRY **hash_table, ERR_PARAM *err_p)
+install_def_block_table(PAGC_GLOBAL *glo)
 {
 	int i;
+
+	if (!glo)
+		return FALSE;
+	memset(glo->def_block_defs, 0, sizeof(glo->def_block_defs));
+	if (!glo->addr_lexicon)
+		return TRUE;
 	for (i = 0; i < NUM_DEF_BLOCKERS; i++)
 	{
 		DEF *standard_def;
-		ENTRY *lookup_entry = find_entry(hash_table, def_block_table[i].lookup);
+		ENTRY *lookup_entry = find_entry(glo->addr_lexicon, (char *)def_block_specs[i].lookup);
 		if (lookup_entry == NULL)
-		{
-			pagc_error(err_p,
-				   "install_def_block_table: Could not find def_block for %s\n",
-				   def_block_table[i].lookup);
-			return FALSE;
-		}
+			continue;
 		for (standard_def = lookup_entry->DefList; standard_def != NULL; standard_def = standard_def->Next)
 		{
-			if (strcmp(standard_def->Standard, def_block_table[i].standard) == 0)
+			if (standard_def->Standard && strcmp(standard_def->Standard, def_block_specs[i].standard) == 0)
 			{
-				def_block_table[i].definition = standard_def;
+				glo->def_block_defs[i] = standard_def;
+				break;
 			}
-			break;
-		}
-		if (def_block_table[i].definition == NULL)
-		{
-			pagc_error(err_p,
-				   "install_def_block_table: Could not find def_block definition for %s\n",
-				   def_block_table[i].standard);
-			return FALSE;
 		}
 	}
 	return TRUE;
@@ -176,7 +165,7 @@ populate_segments(STZ_PARAM *info, ERR_PARAM *err)
 		return FALSE;
 	for (i = FIRST_STZ; i < MAX_STZ; i++)
 	{
-		info->stz_array[i] = pagc_alloc(sizeof(STZ), err);
+		info->stz_array[i] = pagc_calloc(1, sizeof(STZ), err);
 		if (info->stz_array[i] == NULL)
 			return FALSE;
 	}
@@ -313,12 +302,14 @@ check_def_block(STAND_PARAM *stand, int request_stz)
 	SYMB *cur_sym_ptr = stz_info->stz_array[request_stz]->output;
 	DEF **stz_definitions = stz_info->stz_array[request_stz]->definitions;
 	int n = stand->LexNum;
+	if (!stand->def_block_defs)
+		return FALSE;
 	for (i = FIRST_LEX_POS; i < n; i++)
 	{
 		for (j = 0; j < NUM_DEF_BLOCKERS; j++)
 		{
-			if (cur_sym_ptr[i] == def_block_table[j].output_symbol &&
-			    stz_definitions[i] == def_block_table[j].definition)
+			if (stand->def_block_defs[j] && cur_sym_ptr[i] == def_block_specs[j].output_symbol &&
+			    stz_definitions[i] == stand->def_block_defs[j])
 			{
 				delete_stz(stz_info, request_stz);
 				return TRUE;
@@ -502,8 +493,13 @@ evaluator(STAND_PARAM *stand)
 	{
 		return evaluate_micro_l(stand);
 	}
+#define MAX_COMPOSITIONS 100000
+
 	while (TRUE)
 	{
+		int composition_count = 0;
+		bool budget_exhausted = false;
+
 		if (!first_composition(stand))
 			return FALSE;
 		/* cycle through all the possible compositions */
@@ -543,7 +539,20 @@ evaluator(STAND_PARAM *stand)
 			{
 				break;
 			}
+			if (++composition_count >= MAX_COMPOSITIONS)
+			{
+				if (select_next_composition(stand))
+					budget_exhausted = true;
+				break;
+			}
 		} while (select_next_composition(stand));
+		if (budget_exhausted)
+		{
+			stz_info->stz_list_size = FIRST_STZ;
+			stz_info->last_stz_output = FAIL;
+			pagc_error(stand->errors, "evaluator: composition search limit exceeded");
+			return FALSE;
+		}
 		if ((stz_info->stz_list_size > FIRST_STZ) && (stz_info->stz_array[FIRST_STZ]->score >= load_value[1]))
 		{
 			break;
@@ -840,9 +849,9 @@ shallow_clause_scan(STAND_PARAM *stand, int cl, int pos)
 		/* fill in the rest of this definition for output if it forms part
 	 of a completed stz */
 		seg->Output = kw->Output;
+		seg->Key = kw;
 		if (rules->collect_statistics)
 		{
-			seg->Key = kw;
 			kw->hits++;
 			rules->total_key_hits++;
 		}
@@ -901,6 +910,7 @@ make_singleton(SEG *segments, SYMB sym, int pos, int depth, double score)
 	seg->End = pos;
 	seg->Value = score;
 	seg->Output = NULL;
+	seg->Key = NULL;
 	seg->sub_sym = sym;
 }
 
@@ -923,13 +933,10 @@ deposit_stz(STAND_PARAM *stand, double sum, int depth)
 	cur_stz = copy_stz(stand, cur_score);
 
 	/* Then add the content, once we have a pointer */
-	if (stand->rules->collect_statistics && depth == START_DEPTH)
+	if (depth == START_DEPTH)
 	{
 		SEG *seg = stz_info->segs + START_DEPTH;
-		if (seg->Key != NULL)
-		{
-			cur_stz->build_key = seg->Key;
-		}
+		cur_stz->build_key = seg->Key;
 	}
 	save_current_composition(stand, stz_info->segs, depth, cur_stz->output, cur_stz->definitions);
 }
@@ -966,6 +973,7 @@ copy_stz(STAND_PARAM *stand, double current_score)
 	cur_stz = stz_list[last_on_list]; /* implicitly discard contents */
 	cur_stz->score = current_score;
 	cur_stz->raw_score = current_score;
+	cur_stz->build_key = NULL;
 
 	/* Initialize the output including its terminator. */
 	for (i = FIRST_LEX_POS; i <= n; i++)
@@ -1209,7 +1217,7 @@ force_macro_clause(STAND_PARAM *stand)
 	int n = stand->LexNum;
 	int pos;
 
-	default_seg_val(stand->cur_sym_sel, n, segments, MACRO_C, POSTAL, VERY_LOW_WEIGHT);
+	default_seg_val(stand->cur_sym_sel, n, segments, TRUE, POSTAL, VERY_LOW_WEIGHT);
 	for (pos = 0; pos < n; pos++)
 	{
 		int depth = n - 1 - pos;
@@ -1274,13 +1282,15 @@ output_raw_elements(STAND_PARAM *stand, ERR_PARAM *err_p)
 	{
 		for (def = stand->lex_vector[lex_pos].DefList; def != NULL; def = def->Next)
 		{
+			const char *in_name = in_symb_name(def->Type);
+
 			if (err_p == NULL)
 			{
 				printf("\t(%d) std: %s, tok: %d (%s)\n",
 				       lex_pos,
 				       ((def->Protect) ? stand->lex_vector[lex_pos].Text : def->Standard),
 				       def->Type,
-				       in_symb_name(def->Type));
+				       in_name ? in_name : "UNKNOWN");
 			}
 			else
 			{
@@ -1290,7 +1300,7 @@ output_raw_elements(STAND_PARAM *stand, ERR_PARAM *err_p)
 					 lex_pos,
 					 (def->Protect ? stand->lex_vector[lex_pos].Text : def->Standard),
 					 def->Type,
-					 in_symb_name(def->Type));
+					 in_name ? in_name : "UNKNOWN");
 				register_error(err_p);
 			}
 		}
@@ -1311,18 +1321,29 @@ output_raw_elements(STAND_PARAM *stand, ERR_PARAM *err_p)
 		for (lex_pos = FIRST_LEX_POS; lex_pos < stand->LexNum; lex_pos++)
 		{
 			SYMB k;
+			const char *in_name;
+			const char *out_name;
+
 			def = cur_stz->definitions[lex_pos];
 			/* Handle trailing STOPWORD. */
 			k = cur_stz->output[lex_pos];
+			if (!def)
+			{
+				if (k == FAIL)
+					break;
+				continue;
+			}
+			in_name = in_symb_name(def->Type);
+			out_name = (k == FAIL) ? "NONE" : out_symb_name(k);
 			if (err_p == NULL)
 			{
 				printf("\t(%d) Input %d (%s) text %s mapped to output %d (%s)\n",
 				       lex_pos,
 				       def->Type,
-				       in_symb_name(def->Type),
+				       in_name ? in_name : "UNKNOWN",
 				       ((def->Protect) ? stand->lex_vector[lex_pos].Text : def->Standard),
 				       k,
-				       ((k == FAIL) ? "NONE" : out_symb_name(k)));
+				       out_name ? out_name : "UNKNOWN");
 			}
 			else
 			{
@@ -1331,10 +1352,10 @@ output_raw_elements(STAND_PARAM *stand, ERR_PARAM *err_p)
 					 "\t(%d) Input %d (%s) text %s mapped to output %d (%s)\n",
 					 lex_pos,
 					 def->Type,
-					 in_symb_name(def->Type),
+					 in_name ? in_name : "UNKNOWN",
 					 (def->Protect ? stand->lex_vector[lex_pos].Text : def->Standard),
 					 k,
-					 ((k == FAIL) ? "NONE" : out_symb_name(k)));
+					 out_name ? out_name : "UNKNOWN");
 				register_error(err_p);
 			}
 			if (k == FAIL)
