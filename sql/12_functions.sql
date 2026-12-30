@@ -12,7 +12,7 @@ CREATE OR REPLACE FUNCTION debug_standardize_address(
         macro text DEFAULT NULL )
     RETURNS text
     AS  'MODULE_PATHNAME', 'debug_standardize_address'
-    LANGUAGE 'c' IMMUTABLE COST 200;
+    LANGUAGE 'c' STABLE COST 200;
 
 CREATE OR REPLACE FUNCTION standardize_address(
         lextab text,
@@ -22,7 +22,7 @@ CREATE OR REPLACE FUNCTION standardize_address(
         macro text )
     RETURNS stdaddr
     AS  'MODULE_PATHNAME', 'standardize_address'
-    LANGUAGE 'c' IMMUTABLE STRICT COST 200;
+    LANGUAGE 'c' STABLE STRICT COST 200;
 
 CREATE OR REPLACE FUNCTION standardize_address(
         lextab text,
@@ -31,7 +31,7 @@ CREATE OR REPLACE FUNCTION standardize_address(
         address text )
     RETURNS stdaddr
     AS  'MODULE_PATHNAME', 'standardize_address1'
-    LANGUAGE 'c' IMMUTABLE STRICT COST 200;
+    LANGUAGE 'c' STABLE STRICT COST 200;
 
 CREATE OR REPLACE FUNCTION parse_address(IN text,
         OUT num text,

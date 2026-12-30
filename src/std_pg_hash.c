@@ -12,6 +12,7 @@
 #include "catalog/namespace.h"
 #include "catalog/pg_type.h"
 #include "utils/builtins.h"
+#include "utils/inval.h"
 #include "utils/lsyscache.h"
 #include "utils/regproc.h"
 
@@ -42,12 +43,32 @@ elapsed_ms(struct timeval start, struct timeval end)
 #define STD_CACHE_ITEMS 4
 #define STD_BACKEND_HASH_SIZE 16
 
+typedef struct {
+	MemoryContext context;
+	STANDARDIZER *std;
+} StdHashEntry;
+
 static HTAB *StdHash = NULL;
+static uint64 std_relcache_inval_gen = 0;
+static bool std_relcache_cb_registered = false;
+
+static void
+StdRelcacheInvalCallback(Datum arg, Oid relid)
+{
+	(void)arg;
+	(void)relid;
+	std_relcache_inval_gen++;
+}
 
 typedef struct {
 	char *lextab;
 	char *gaztab;
 	char *rultab;
+	Oid lex_oid;
+	Oid gaz_oid;
+	Oid rul_oid;
+	Oid role_oid;
+	uint64 inval_gen;
 	STANDARDIZER *std;
 	MemoryContext std_mcxt;
 } StdCacheItem;
@@ -57,11 +78,6 @@ typedef struct {
 	int NextSlot;
 	MemoryContext StdCacheContext;
 } StdPortalCache;
-
-typedef struct {
-	MemoryContext context;
-	STANDARDIZER *std;
-} StdHashEntry;
 
 typedef struct lex_columns {
 	int seq;
@@ -106,9 +122,9 @@ StdCacheDelete(void *ptr)
 	she = GetStdHashEntry(context);
 
 	if (!she)
-		elog(ERROR,
-		     "StdCacheDelete: Trying to delete non-existent hash entry object with MemoryContext key (%p)",
-		     (void *)context);
+		ereport(ERROR,
+			(errcode(ERRCODE_INTERNAL_ERROR),
+			 errmsg("missing address standardizer cache entry for context %p", (void *)context)));
 
 	DBG("deleting std object (%p) with MemoryContext key (%p)", she->std, context);
 
@@ -164,7 +180,9 @@ AddStdHashEntry(MemoryContext mcxt, STANDARDIZER *std)
 	}
 	else
 	{
-		elog(ERROR, "AddStdHashEntry: This memory context is already in use! (%p)", (void *)mcxt);
+		ereport(ERROR,
+			(errcode(ERRCODE_INTERNAL_ERROR),
+			 errmsg("address standardizer memory context %p is already in use", (void *)mcxt)));
 	}
 }
 
@@ -190,9 +208,9 @@ DeleteStdHashEntry(MemoryContext mcxt)
 	key = (void *)&mcxt;
 	he = (StdHashEntry *)hash_search(StdHash, key, HASH_REMOVE, NULL);
 	if (!he)
-		elog(ERROR,
-		     "DeleteStdHashEntry: There was an error removing the STD object from this MemoryContext (%p)",
-		     (void *)mcxt);
+		ereport(ERROR,
+			(errcode(ERRCODE_INTERNAL_ERROR),
+			 errmsg("could not remove address standardizer entry for context %p", (void *)mcxt)));
 
 	he->std = NULL;
 }
@@ -202,17 +220,49 @@ bool
 IsInStdCache(StdCache STDCache, char *lextab, char *gaztab, char *rultab)
 { return IsInStdPortalCache((StdPortalCache *)STDCache, lextab, gaztab, rultab); }
 
+static Oid
+resolve_tabname_oid(const char *tabname)
+{
+	List *names;
+	RangeVar *rv;
+
+	if (!tabname || !*tabname)
+		return InvalidOid;
+
+#if PG_VERSION_NUM < 160000
+	names = stringToQualifiedNameList(tabname);
+#else
+	names = stringToQualifiedNameList(tabname, NULL);
+#endif
+	if (!names)
+		return InvalidOid;
+
+	rv = makeRangeVarFromNameList(names);
+	return RangeVarGetRelid(rv, NoLock, true); /* missing_ok */
+}
+
+static bool
+StdCacheItemMatches(const StdCacheItem *ci, Oid lex_oid, Oid gaz_oid, Oid rul_oid, Oid role_oid, uint64 inval_gen)
+{
+	return ci->std && OidIsValid(lex_oid) && OidIsValid(gaz_oid) && OidIsValid(rul_oid) && ci->lex_oid == lex_oid &&
+	       ci->gaz_oid == gaz_oid && ci->rul_oid == rul_oid && ci->role_oid == role_oid &&
+	       ci->inval_gen == inval_gen;
+}
+
 static bool
 IsInStdPortalCache(StdPortalCache *STDCache, char *lextab, char *gaztab, char *rultab)
 {
 	int i;
+	Oid lex_oid = resolve_tabname_oid(lextab);
+	Oid gaz_oid = resolve_tabname_oid(gaztab);
+	Oid rul_oid = resolve_tabname_oid(rultab);
+	Oid role_oid = GetUserId();
 
 	DBG("Enter: IsInStdPortalCache");
 	for (i = 0; i < STD_CACHE_ITEMS; i++)
 	{
-		StdCacheItem *ci = &STDCache->StdCache[i];
-		if (ci->lextab && !strcmp(ci->lextab, lextab) && ci->gaztab && !strcmp(ci->gaztab, gaztab) &&
-		    ci->rultab && !strcmp(ci->rultab, rultab))
+		if (StdCacheItemMatches(
+			&STDCache->StdCache[i], lex_oid, gaz_oid, rul_oid, role_oid, std_relcache_inval_gen))
 			return TRUE;
 	}
 
@@ -228,13 +278,16 @@ static STANDARDIZER *
 GetStdFromPortalCache(StdPortalCache *STDCache, char *lextab, char *gaztab, char *rultab)
 {
 	int i;
+	Oid lex_oid = resolve_tabname_oid(lextab);
+	Oid gaz_oid = resolve_tabname_oid(gaztab);
+	Oid rul_oid = resolve_tabname_oid(rultab);
+	Oid role_oid = GetUserId();
 
 	DBG("Enter: GetStdFromPortalCache");
 	for (i = 0; i < STD_CACHE_ITEMS; i++)
 	{
-		StdCacheItem *ci = &STDCache->StdCache[i];
-		if (ci->lextab && !strcmp(ci->lextab, lextab) && ci->gaztab && !strcmp(ci->gaztab, gaztab) &&
-		    ci->rultab && !strcmp(ci->rultab, rultab))
+		if (StdCacheItemMatches(
+			&STDCache->StdCache[i], lex_oid, gaz_oid, rul_oid, role_oid, std_relcache_inval_gen))
 			return STDCache->StdCache[i].std;
 	}
 
@@ -267,6 +320,11 @@ DeleteNextSlotFromStdCache(StdPortalCache *STDCache)
 		ce->gaztab = NULL;
 		pfree(ce->rultab);
 		ce->rultab = NULL;
+		ce->lex_oid = InvalidOid;
+		ce->gaz_oid = InvalidOid;
+		ce->rul_oid = InvalidOid;
+		ce->role_oid = InvalidOid;
+		ce->inval_gen = 0;
 		ce->std = NULL;
 		MemoryContextSwitchTo(old_context);
 	}
@@ -288,11 +346,11 @@ AddToStdPortalCache(StdPortalCache *STDCache, char *lextab, char *gaztab, char *
 	DBG("Enter: AddToStdPortalCache");
 	std = CreateStd(lextab, gaztab, rultab);
 	if (!std)
-		elog(ERROR,
-		     "AddToStdPortalCache: could not create address standardizer for '%s', '%s', '%s'",
-		     lextab,
-		     gaztab,
-		     rultab);
+		ereport(
+		    ERROR,
+		    (errcode(ERRCODE_INTERNAL_ERROR),
+		     errmsg(
+			 "could not create address standardizer for \"%s\", \"%s\", \"%s\"", lextab, gaztab, rultab)));
 
 	/* if the NextSlot in the cache is used, then delete it */
 	if (STDCache->StdCache[STDCache->NextSlot].std != NULL)
@@ -351,6 +409,11 @@ AddToStdPortalCache(StdPortalCache *STDCache, char *lextab, char *gaztab, char *
 	MemoryContextSwitchTo(old_context);
 	DBG(" changed memory context to %p", old_context);
 
+	STDCache->StdCache[STDCache->NextSlot].lex_oid = resolve_tabname_oid(lextab);
+	STDCache->StdCache[STDCache->NextSlot].gaz_oid = resolve_tabname_oid(gaztab);
+	STDCache->StdCache[STDCache->NextSlot].rul_oid = resolve_tabname_oid(rultab);
+	STDCache->StdCache[STDCache->NextSlot].role_oid = GetUserId();
+	STDCache->StdCache[STDCache->NextSlot].inval_gen = std_relcache_inval_gen;
 	STDCache->StdCache[STDCache->NextSlot].std = std;
 	STDCache->StdCache[STDCache->NextSlot].std_mcxt = STDMemoryContext;
 	STDCache->NextSlot = (STDCache->NextSlot + 1) % STD_CACHE_ITEMS;
@@ -368,6 +431,11 @@ GetStdPortalCache(FunctionCallInfo fcinfo)
 	StdPortalCache *STDCache;
 
 	DBG("Enter: GetStdPortalCache");
+	if (!std_relcache_cb_registered)
+	{
+		CacheRegisterRelcacheCallback(StdRelcacheInvalCallback, (Datum)0);
+		std_relcache_cb_registered = true;
+	}
 	/* create it if we don't already have one for this portal */
 	if (fcinfo->flinfo->fn_extra == NULL)
 	{
@@ -388,6 +456,11 @@ GetStdPortalCache(FunctionCallInfo fcinfo)
 				STDCache->StdCache[i].lextab = NULL;
 				STDCache->StdCache[i].gaztab = NULL;
 				STDCache->StdCache[i].rultab = NULL;
+				STDCache->StdCache[i].lex_oid = InvalidOid;
+				STDCache->StdCache[i].gaz_oid = InvalidOid;
+				STDCache->StdCache[i].rul_oid = InvalidOid;
+				STDCache->StdCache[i].role_oid = InvalidOid;
+				STDCache->StdCache[i].inval_gen = 0;
 				STDCache->StdCache[i].std = NULL;
 				STDCache->StdCache[i].std_mcxt = NULL;
 			}
@@ -432,92 +505,120 @@ GetStdUsingFCInfo(FunctionCallInfo fcinfo, char *lextab, char *gaztab, char *rul
 	return std;
 }
 
-static STANDARDIZER *
-CreateStd(char *lextab, char *gaztab, char *rultab)
-{
+typedef struct {
+	MemoryContextCallback cb;
 	STANDARDIZER *std;
 	LEXICON *lex;
 	LEXICON *gaz;
 	RULES *rules;
+} CreateStdCleanup;
+
+static void
+create_std_cleanup_cb(void *arg)
+{
+	CreateStdCleanup *cleanup = (CreateStdCleanup *)arg;
+
+	if (cleanup->rules)
+	{
+		rules_free(cleanup->rules);
+		cleanup->rules = NULL;
+	}
+	if (cleanup->gaz)
+	{
+		lex_free(cleanup->gaz);
+		cleanup->gaz = NULL;
+	}
+	if (cleanup->lex)
+	{
+		lex_free(cleanup->lex);
+		cleanup->lex = NULL;
+	}
+	if (cleanup->std)
+	{
+		std_free(cleanup->std);
+		cleanup->std = NULL;
+	}
+}
+
+static STANDARDIZER *
+CreateStd(char *lextab, char *gaztab, char *rultab)
+{
+	CreateStdCleanup *cleanup;
+	STANDARDIZER *result;
+	LEXICON *lex_owned;
+	LEXICON *gaz_owned;
 	int err;
 	int SPIcode;
 
 	DBG("Enter: CreateStd");
+
+	/* Free partially constructed PAGC objects via a reset callback rather
+	 * than PG_TRY so MinGW builds running under MSVC PostgreSQL do not
+	 * longjmp through a module-local catch frame. */
+	cleanup = (CreateStdCleanup *)palloc0(sizeof(*cleanup));
+	cleanup->cb.func = create_std_cleanup_cb;
+	cleanup->cb.arg = cleanup;
+	MemoryContextRegisterResetCallback(CurrentMemoryContext, &cleanup->cb);
+
 	SPIcode = SPI_connect();
 	if (SPIcode != SPI_OK_CONNECT)
-	{
-		elog(ERROR, "CreateStd: couldn't open a connection to SPI");
-	}
+		ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg("could not connect to SPI manager")));
 
-	std = std_init();
-	if (!std)
-		elog(ERROR, "CreateStd: could not allocate memory (std)");
+	cleanup->std = std_init();
+	if (!cleanup->std)
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
 
-	lex = lex_init(std->err_p);
-	if (!lex)
-	{
-		std_free(std);
-		SPI_finish();
-		elog(ERROR, "CreateStd: could not allocate memory (lex)");
-	}
+	cleanup->lex = lex_init(cleanup->std->err_p);
+	if (!cleanup->lex)
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
 
-	err = load_lex(lex, lextab);
+	err = load_lex(cleanup->lex, lextab);
 	if (err == -1)
-	{
-		lex_free(lex);
-		std_free(std);
-		SPI_finish();
-		elog(ERROR, "CreateStd: failed to load '%s' for lexicon", lextab);
-	}
+		ereport(ERROR,
+			(errcode(ERRCODE_DATA_EXCEPTION), errmsg("could not load lexicon table \"%s\"", lextab)));
 
-	gaz = lex_init(std->err_p);
-	if (!gaz)
-	{
-		lex_free(lex);
-		std_free(std);
-		SPI_finish();
-		elog(ERROR, "CreateStd: could not allocate memory (gaz)");
-	}
+	cleanup->gaz = lex_init(cleanup->std->err_p);
+	if (!cleanup->gaz)
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
 
-	err = load_lex(gaz, gaztab);
+	err = load_lex(cleanup->gaz, gaztab);
 	if (err == -1)
-	{
-		lex_free(gaz);
-		lex_free(lex);
-		std_free(std);
-		SPI_finish();
-		elog(ERROR, "CreateStd: failed to load '%s' for gazeteer", gaztab);
-	}
+		ereport(ERROR,
+			(errcode(ERRCODE_DATA_EXCEPTION), errmsg("could not load gazetteer table \"%s\"", gaztab)));
 
-	rules = rules_init(std->err_p);
-	if (!rules)
-	{
-		lex_free(gaz);
-		lex_free(lex);
-		std_free(std);
-		SPI_finish();
-		elog(ERROR, "CreateStd: could not allocate memory (rules)");
-	}
+	cleanup->rules = rules_init(cleanup->std->err_p);
+	if (!cleanup->rules)
+		ereport(ERROR, (errcode(ERRCODE_OUT_OF_MEMORY), errmsg("out of memory")));
 
-	err = load_rules(rules, rultab);
+	err = load_rules(cleanup->rules, rultab);
 	if (err == -1)
-	{
-		rules_free(rules);
-		lex_free(gaz);
-		lex_free(lex);
-		std_free(std);
-		SPI_finish();
-		elog(ERROR, "CreateStd: failed to load '%s' for rules", rultab);
-	}
+		ereport(ERROR, (errcode(ERRCODE_DATA_EXCEPTION), errmsg("could not load rules table \"%s\"", rultab)));
 
-	std_use_lex(std, lex);
-	std_use_gaz(std, gaz);
-	std_use_rules(std, rules);
-	std_ready_standardizer(std);
+	/* std_use_lex and std_use_gaz always consume and free their argument. */
+	lex_owned = cleanup->lex;
+	cleanup->lex = NULL;
+	if (!std_use_lex(cleanup->std, lex_owned))
+		ereport(ERROR,
+			(errcode(ERRCODE_INTERNAL_ERROR), errmsg("could not install lexicon table \"%s\"", lextab)));
+
+	gaz_owned = cleanup->gaz;
+	cleanup->gaz = NULL;
+	if (std_use_gaz(cleanup->std, gaz_owned) != 0)
+		ereport(ERROR,
+			(errcode(ERRCODE_INTERNAL_ERROR), errmsg("could not install gazetteer table \"%s\"", gaztab)));
+
+	if (std_use_rules(cleanup->std, cleanup->rules) != 0)
+		ereport(ERROR,
+			(errcode(ERRCODE_INTERNAL_ERROR), errmsg("could not install rules table \"%s\"", rultab)));
+	cleanup->rules = NULL;
+
+	if (std_ready_standardizer(cleanup->std) != 0)
+		ereport(ERROR, (errcode(ERRCODE_INTERNAL_ERROR), errmsg("could not initialize address standardizer")));
 
 	SPI_finish();
-
-	return std;
+	result = cleanup->std;
+	cleanup->std = NULL;
+	return result;
 }
 
 static int
@@ -565,7 +666,7 @@ fetch_spi_columns(TupleDesc tupdesc,
 	}
 	if (missing)
 	{
-		elog(NOTICE, "%s", missing_notice);
+		ereport(NOTICE, (errmsg("%s", missing_notice)));
 		return -1;
 	}
 
@@ -580,7 +681,7 @@ fetch_spi_columns(TupleDesc tupdesc,
 	}
 	if (wrong_type)
 	{
-		elog(NOTICE, "%s", type_notice);
+		ereport(NOTICE, (errmsg("%s", type_notice)));
 		return -1;
 	}
 	return 0;
@@ -594,7 +695,7 @@ get_tuple_int32(HeapTuple tuple, TupleDesc tupdesc, int attnum, const char *null
 
 	if (isnull)
 	{
-		elog(NOTICE, "%s", null_msg);
+		ereport(NOTICE, (errmsg("%s", null_msg)));
 		return false;
 	}
 	*out = DatumGetInt32(value);
@@ -626,23 +727,11 @@ fetch_lex_columns(SPITupleTable *tuptable, lex_columns_t *lex_cols)
 char *
 resolve_and_quote_tabname(const char *tabname)
 {
-	List *names;
-	RangeVar *rv;
 	Oid relid;
 	char *relname;
 	char *nspname;
 
-#if PG_VERSION_NUM < 160000
-	names = stringToQualifiedNameList(tabname);
-#else
-	names = stringToQualifiedNameList(tabname, NULL);
-#endif
-	if (!names)
-		return NULL;
-
-	rv = makeRangeVarFromNameList(names);
-	relid = RangeVarGetRelid(rv, NoLock, true); /* missing_ok */
-
+	relid = resolve_tabname_oid(tabname);
 	if (!OidIsValid(relid))
 		return NULL;
 
@@ -658,7 +747,6 @@ resolve_and_quote_tabname(const char *tabname)
 static int
 load_lex(LEXICON *lex, char *tab)
 {
-	int ret;
 	SPIPlanPtr SPIplan;
 	Portal SPIportal;
 	bool moredata = TRUE;
@@ -684,14 +772,14 @@ load_lex(LEXICON *lex, char *tab)
 
 	if (!tab || !strlen(tab))
 	{
-		elog(NOTICE, "load_lex: table name is empty");
+		ereport(NOTICE, (errmsg("lexicon table name is empty")));
 		return -1;
 	}
 	{
 		char *safe_tab = resolve_and_quote_tabname(tab);
 		if (!safe_tab)
 		{
-			elog(NOTICE, "load_lex: table \"%s\" does not exist", tab);
+			ereport(NOTICE, (errmsg("lexicon table \"%s\" does not exist", tab)));
 			return -1;
 		}
 		/* Load order sets definition priority, and IDs vary across installs. */
@@ -702,70 +790,99 @@ load_lex(LEXICON *lex, char *tab)
 	}
 
 	SPIplan = SPI_prepare(sql, 0, NULL);
-	if (SPIplan == NULL)
+	if (!SPIplan)
 	{
-		elog(NOTICE, "load_lex: couldn't create query plan for the lex data via SPI (%s)", sql);
+		ereport(NOTICE, (errmsg("could not prepare lexicon query: %s", sql)));
 		return -1;
 	}
 
 	SPIportal = SPI_cursor_open(NULL, SPIplan, NULL, NULL, true);
 	if (!SPIportal)
 	{
-		elog(NOTICE, "load_lex: SPI_cursor_open('%s') returns NULL", sql);
+		ereport(NOTICE, (errmsg("could not open lexicon cursor: %s", sql)));
 		return -1;
 	}
 
-	while (moredata == TRUE)
 	{
-		SPI_cursor_fetch(SPIportal, TRUE, TUPLIMIT);
+		int status = 0;
 
-		if (SPI_tuptable == NULL)
+		while (moredata == TRUE && status == 0)
 		{
-			elog(NOTICE, "load_lex: SPI_tuptable is NULL");
-			return -1;
-		}
+			SPITupleTable *tuptable;
 
-		if (lex_columns.seq == -1)
-		{
-			ret = fetch_lex_columns(SPI_tuptable, &lex_columns);
-			if (ret)
-				return ret;
-		}
+			SPI_cursor_fetch(SPIportal, TRUE, TUPLIMIT);
+			tuptable = SPI_tuptable;
+			if (!tuptable)
+			{
+				ereport(NOTICE, (errmsg("lexicon cursor returned no tuple table")));
+				status = -1;
+				break;
+			}
 
-		ntuples = SPI_processed;
+			if (lex_columns.seq == -1)
+				status = fetch_lex_columns(tuptable, &lex_columns);
+
+			ntuples = SPI_processed;
 #ifdef DEBUG
-		total_tuples += ntuples;
+			total_tuples += ntuples;
 #endif
 
-		if (ntuples > 0)
-		{
-			uint64 t;
-			SPITupleTable *tuptable = SPI_tuptable;
-			TupleDesc tupdesc = SPI_tuptable->tupdesc;
-
-			for (t = 0; t < ntuples; t++)
+			if (status == 0 && ntuples > 0)
 			{
-				HeapTuple tuple = tuptable->vals[t];
+				uint64 t;
+				TupleDesc tupdesc = tuptable->tupdesc;
 
-				if (!get_tuple_int32(
-					tuple, tupdesc, lex_columns.seq, "load_lex: seq contains a null value", &seq))
-					return -1;
-				word = SPI_getvalue(tuple, tupdesc, lex_columns.word);
-				stdword = SPI_getvalue(tuple, tupdesc, lex_columns.stdword);
-				if (!get_tuple_int32(tuple,
-						     tupdesc,
-						     lex_columns.token,
-						     "load_lex: token contains a null value",
-						     &token))
-					return -1;
-				lex_add_entry(lex, seq, word, stdword, token);
+				for (t = 0; t < ntuples; t++)
+				{
+					HeapTuple tuple = tuptable->vals[t];
+
+					if (!get_tuple_int32(tuple,
+							     tupdesc,
+							     lex_columns.seq,
+							     "lexicon table contains a NULL seq value",
+							     &seq))
+					{
+						status = -1;
+						break;
+					}
+					word = SPI_getvalue(tuple, tupdesc, lex_columns.word);
+					stdword = SPI_getvalue(tuple, tupdesc, lex_columns.stdword);
+					if (!word || !stdword)
+					{
+						ereport(NOTICE,
+							(errmsg("lexicon table \"%s\" contains a NULL word or stdword",
+								tab)));
+						status = -1;
+						break;
+					}
+					if (!get_tuple_int32(tuple,
+							     tupdesc,
+							     lex_columns.token,
+							     "lexicon table contains a NULL token value",
+							     &token))
+					{
+						status = -1;
+						break;
+					}
+					if (lex_add_entry(lex, seq, word, stdword, token) == ERR_FAIL)
+					{
+						ereport(NOTICE, (errmsg("could not add lexicon entry \"%s\"", word)));
+						status = -1;
+						break;
+					}
+				}
 			}
+			else if (status == 0)
+			{
+				moredata = FALSE;
+			}
+
 			SPI_freetuptable(tuptable);
 		}
-		else
-		{
-			moredata = FALSE;
-		}
+
+		SPI_cursor_close(SPIportal);
+		if (status != 0)
+			return status;
 	}
 
 	SET_TIME(t2);
@@ -812,14 +929,14 @@ load_rules(RULES *rules, char *tab)
 
 	if (!tab || !strlen(tab))
 	{
-		elog(NOTICE, "load_rules: table name is empty");
+		ereport(NOTICE, (errmsg("rules table name is empty")));
 		return -1;
 	}
 	{
 		char *safe_tab = resolve_and_quote_tabname(tab);
 		if (!safe_tab)
 		{
-			elog(NOTICE, "load_rules: table \"%s\" does not exist", tab);
+			ereport(NOTICE, (errmsg("rules table \"%s\" does not exist", tab)));
 			return -1;
 		}
 		sql = psprintf("select rule from %s order by id", safe_tab);
@@ -827,81 +944,96 @@ load_rules(RULES *rules, char *tab)
 
 	/* Prepare the query for the rules table. */
 	SPIplan = SPI_prepare(sql, 0, NULL);
-	if (SPIplan == NULL)
+	if (!SPIplan)
 	{
-		elog(NOTICE, "load_rules: couldn't create query plan for the rule data via SPI (%s)", sql);
+		ereport(NOTICE, (errmsg("could not prepare rules query: %s", sql)));
 		return -1;
 	}
 
 	SPIportal = SPI_cursor_open(NULL, SPIplan, NULL, NULL, true);
 	if (!SPIportal)
 	{
-		elog(NOTICE, "load_rules: SPI_cursor_open('%s') returns NULL", sql);
+		ereport(NOTICE, (errmsg("could not open rules cursor: %s", sql)));
 		return -1;
 	}
 
-	while (moredata == TRUE)
 	{
-		SPI_cursor_fetch(SPIportal, TRUE, TUPLIMIT);
+		int status = 0;
 
-		if (SPI_tuptable == NULL)
+		while (moredata == TRUE && status == 0)
 		{
-			elog(NOTICE, "load_rules: SPI_tuptable is NULL");
-			return -1;
-		}
+			SPITupleTable *tuptable;
 
-		if (rules_columns.rule == -1)
-		{
-			ret = fetch_rules_columns(SPI_tuptable, &rules_columns);
-			if (ret)
-				return ret;
-		}
-
-		ntuples = SPI_processed;
-
-		if (ntuples > 0)
-		{
-			uint64 t;
-			SPITupleTable *tuptable = SPI_tuptable;
-			TupleDesc tupdesc = SPI_tuptable->tupdesc;
-
-			for (t = 0; t < ntuples; t++)
+			SPI_cursor_fetch(SPIportal, TRUE, TUPLIMIT);
+			tuptable = SPI_tuptable;
+			if (!tuptable)
 			{
-				int nr;
-				HeapTuple tuple = tuptable->vals[t];
+				ereport(NOTICE, (errmsg("rules cursor returned no tuple table")));
+				status = -1;
+				break;
+			}
 
-				rule = SPI_getvalue(tuple, tupdesc, rules_columns.rule);
-				nr = parse_rule(rule, rule_arr);
-				if (nr == -1)
+			if (rules_columns.rule == -1)
+				status = fetch_rules_columns(tuptable, &rules_columns);
+
+			ntuples = SPI_processed;
+
+			if (status == 0 && ntuples > 0)
+			{
+				uint64 t;
+				TupleDesc tupdesc = tuptable->tupdesc;
+
+				for (t = 0; t < ntuples; t++)
 				{
-					elog(NOTICE, "load_roles: rule exceeds 128 terms");
-					return -1;
-				}
-				ret = rules_add_rule(rules, nr, rule_arr);
-				if (ret != 0)
-				{
-					elog(NOTICE,
-					     "load_roles: failed to add rule " UINT64_FORMAT " (%d): %s",
-					     total_tuples + t + 1,
-					     ret,
-					     rule);
-					return -1;
+					int nr;
+					HeapTuple tuple = tuptable->vals[t];
+
+					rule = SPI_getvalue(tuple, tupdesc, rules_columns.rule);
+					if (!rule)
+					{
+						ereport(NOTICE,
+							(errmsg("rules table \"%s\" contains a NULL rule", tab)));
+						status = -1;
+						break;
+					}
+					nr = parse_rule(rule, rule_arr);
+					if (nr == -1)
+					{
+						ereport(NOTICE, (errmsg("rule exceeds %d terms", MAX_RULE_LENGTH)));
+						status = -1;
+						break;
+					}
+					ret = rules_add_rule(rules, nr, rule_arr);
+					if (ret != 0)
+					{
+						ereport(NOTICE,
+							(errmsg("invalid rule " UINT64_FORMAT " (error %d): %s",
+								total_tuples + t + 1,
+								ret,
+								rule)));
+						status = -1;
+						break;
+					}
 				}
 			}
+			else if (status == 0)
+			{
+				moredata = FALSE;
+			}
+
 			SPI_freetuptable(tuptable);
-		}
-		else
-		{
-			moredata = FALSE;
+			total_tuples += ntuples;
 		}
 
-		total_tuples += ntuples;
+		SPI_cursor_close(SPIportal);
+		if (status != 0)
+			return status;
 	}
 
 	ret = rules_ready(rules);
 	if (ret != 0)
 	{
-		elog(NOTICE, "load_roles: failed to ready the rules: err: %d", ret);
+		ereport(NOTICE, (errmsg("could not finalize rules table (error %d)", ret)));
 		return -1;
 	}
 
