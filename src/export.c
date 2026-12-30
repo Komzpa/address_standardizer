@@ -36,7 +36,7 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
 static void copy_standard(STAND_PARAM *, SYMB, int, int, int);
 static void scan_target(STAND_PARAM *, SYMB, int);
 static void scan_unit_target(STAND_PARAM *, int);
-static char *get_standard(STAND_PARAM *, int, int);
+static const char *get_standard(STAND_PARAM *, int, int);
 static char *get_definition_text(STAND_PARAM *, int);
 
 /* local storage */
@@ -262,7 +262,7 @@ send_fields_to_stream(char **standard_fields, FILE *dest_file, int opt, int is_l
 	}
 }
 
-static char *
+static const char *
 get_standard(STAND_PARAM *stand, int lex_pos, int output_sym)
 {
 	char *selected_standardization;
@@ -293,18 +293,13 @@ get_standard(STAND_PARAM *stand, int lex_pos, int output_sym)
 	selected_standardization = get_definition_text(stand, lex_pos);
 	if ((output_sym == HOUSE) && (*selected_standardization == '0'))
 	{
-		/* Strip leading zeroes from house numbers to simplify string match
-		 * comparisons; keep zip codes unchanged. */
-		char *zero_pointer;
-		char *buffer_pointer = zero_pointer = selected_standardization;
-		while (*zero_pointer == '0')
-			zero_pointer++;
-		while (*zero_pointer != SENTINEL)
-			*buffer_pointer++ = *zero_pointer++;
-		/* Preserve a single '0' when all digits were zero. */
-		if (buffer_pointer == selected_standardization)
-			*buffer_pointer++ = '0';
-		BLANK_STRING(buffer_pointer);
+		/* Return the zero-stripped suffix without copying or mutating the
+		 * cached lexicon definition so copy_standard() checks its full length. */
+		const char *src = selected_standardization;
+
+		while (*src == '0')
+			src++;
+		return (*src == SENTINEL) ? "0" : src;
 	}
 	return selected_standardization;
 }
@@ -361,14 +356,25 @@ scan_unit_target(STAND_PARAM *stand, int dest)
 static void
 copy_standard(STAND_PARAM *stand, SYMB output_sym, int fld, int lex_pos, int has_unit_header)
 {
-	char *text;
+	const char *text;
 	char *dest;
+	size_t dest_len;
+	size_t text_len;
+	size_t extra = 0;
 
 	if (lex_pos < FIRST_LEX_POS || lex_pos >= MAXLEX)
 		return;
 	text = get_standard(stand, lex_pos, output_sym);
 	dest = stand->standard_fields[fld];
-	if (strlen(text) + strlen(dest) > MAXFLDLEN)
+	dest_len = strlen(dest);
+	text_len = strlen(text);
+	if (*dest != SENTINEL)
+		extra = 1;
+	else if (output_sym == UNITT && !has_unit_header)
+		extra = 2;
+	else if (output_sym == BOXT)
+		extra = 4;
+	if (dest_len + extra + text_len >= MAXFLDLEN)
 		return;
 
 	if (*dest != SENTINEL)
@@ -396,16 +402,16 @@ copy_standard(STAND_PARAM *stand, SYMB output_sym, int fld, int lex_pos, int has
 	}
 	else if (output_sym == UNITT && !has_unit_header)
 	{
-		strcpy(dest, "# ");
+		append_string_to_max(dest, "# ", MAXFLDLEN);
 		append_string_to_max(dest, text, MAXFLDLEN);
 	}
 	else if (output_sym == BOXT)
 	{
-		strcpy(dest, "BOX ");
+		append_string_to_max(dest, "BOX ", MAXFLDLEN);
 		append_string_to_max(dest, text, MAXFLDLEN);
 	}
 	else
 	{
-		strcpy(dest, text);
+		append_string_to_max(dest, text, MAXFLDLEN);
 	}
 }

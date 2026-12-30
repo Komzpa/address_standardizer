@@ -72,7 +72,7 @@ is_input_symbol(SYMB sym)
 int
 is_output_symbol(SYMB sym)
 {
-	if (sym > MAXOUTSYM || sym < 0)
+	if (sym >= MAXOUTSYM || sym < 0)
 		return FALSE;
 	return TRUE;
 }
@@ -137,11 +137,143 @@ rules_init(ERR_PARAM *err_p)
 	return rules;
 }
 
+static int
+validate_rule(const RULES *rules,
+	      int num,
+	      const int *rule,
+	      int *in_len_out,
+	      int *sep2_out,
+	      SYMB *type_out,
+	      int *weight_out)
+{
+	int i;
+	int in_len = -1;
+	int sep2 = -1;
+	int out_len;
+	SYMB t;
+	int w;
+
+	for (i = 0; i < num; i++)
+	{
+		if (rule[i] == FAIL)
+		{
+			in_len = i;
+			break;
+		}
+		if (!is_input_symbol(rule[i]))
+		{
+			pagc_error(
+			    rules->err_p, "rules_add_rule: Bad Input Token %d at rule %d", rule[i], rules->rule_number);
+			return 7;
+		}
+	}
+	if (in_len <= 0)
+	{
+		pagc_error(rules->err_p, "rules_add_rule: invalid rule structure.");
+		return 6;
+	}
+
+	for (i = in_len + 1; i < num; i++)
+	{
+		if (rule[i] == FAIL)
+		{
+			sep2 = i;
+			break;
+		}
+		if (!is_output_symbol(rule[i]))
+		{
+			pagc_error(rules->err_p,
+				   "rules_add_rule: Rule File: Non-Token %d in Rule #%d\n",
+				   rule[i],
+				   rules->rule_number);
+			return 7;
+		}
+	}
+	if (sep2 < 0)
+	{
+		pagc_error(rules->err_p, "rules_add_rule: invalid rule structure.");
+		return 6;
+	}
+	out_len = sep2 - (in_len + 1);
+
+	/* The final two tokens are the rule type and weight. */
+	if (sep2 + 2 >= num)
+	{
+		pagc_error(rules->err_p, "rules_add_rule: rule too short, missing type/weight tokens.");
+		return 6;
+	}
+	if (sep2 + 3 != num)
+	{
+		pagc_error(rules->err_p, "rules_add_rule: unexpected trailing tokens in rule %d", rules->rule_number);
+		return 6;
+	}
+	t = rule[sep2 + 1];
+	w = rule[sep2 + 2];
+	if (t < 0 || t >= MAX_CL)
+	{
+		pagc_error(rules->err_p, "rules_add_rule: Rule File: Bad Type %d in Rule #%d\n", t, rules->rule_number);
+		return 7;
+	}
+	if (w < 0 || w >= NUMBER_OF_WEIGHTS)
+	{
+		pagc_error(
+		    rules->err_p, "rules_add_rule: Rule File: Bad Weight %d in Rule #%d\n", w, rules->rule_number);
+		return 7;
+	}
+	if (out_len != in_len)
+	{
+		pagc_error(rules->err_p,
+			   "rules_add_rule: input/output length mismatch (%d vs %d) in rule %d",
+			   in_len,
+			   out_len,
+			   rules->rule_number);
+		return 6;
+	}
+
+	*in_len_out = in_len;
+	*sep2_out = sep2;
+	*type_out = t;
+	*weight_out = w;
+	return 0;
+}
+
+static bool
+rule_is_duplicate(const RULES *rules, const int *rule, int in_len, SYMB type, int weight)
+{
+	NODE u = EPSILON;
+	KW *existing;
+	int i;
+
+	for (i = 0; i < in_len; i++)
+	{
+		u = rules->Trie[u][rule[i]];
+		if (u == FAIL)
+			return false;
+	}
+
+	for (existing = rules->r_p->output_link[u][type]; existing; existing = existing->OutputNext)
+	{
+		if (existing->Length == in_len && existing->Weight == weight)
+		{
+			int j;
+
+			for (j = 0; j < in_len && existing->Output[j] == rule[in_len + 1 + j]; j++)
+				;
+			if (j == in_len)
+				return true;
+		}
+	}
+	return false;
+}
+
 int
 rules_add_rule(RULES *rules, int num, const int *rule)
 {
 	int i;
+	int in_len;
+	int sep2;
 	int w;
+	int rc;
 	SYMB t;
 	SYMB *rule_start;
 	SYMB *r;
@@ -156,46 +288,44 @@ rules_add_rule(RULES *rules, int num, const int *rule)
 		return 2;
 	if (rules->ready)
 		return 3;
+	if (num <= 0 || !rule)
+	{
+		pagc_error(rules->err_p, "rules_add_rule: invalid rule structure.");
+		return 6;
+	}
+	if (rule[0] == FAIL)
+		return 0;
+
+	/* Validate the full rule before mutating the trie or rule buffers. */
+	rc = validate_rule(rules, num, rule, &in_len, &sep2, &t, &w);
+	if (rc != 0)
+		return rc;
+
+	/* Skip exact duplicate rules without consuming MAXRULES, nodes, or rule_space. */
+	if (rule_is_duplicate(rules, rule, in_len, t, w))
+		return 0;
+
 	if (rules->rule_number >= MAXRULES)
 	{
 		pagc_error(rules->err_p, "rules_add_rule: Too many rules are being added.");
 		return 4;
 	}
-
-	links = rules->r_p->output_link;
-	trie = rules->Trie;
-	r = rules->r;
-	key = &rules->r_p->key_space[rules->rule_number];
-	u = EPSILON;
-	rule_start = r;
-	if (rule_start > rules->rule_end)
+	if (rules->rule_end - rules->r < (ptrdiff_t)in_len + (ptrdiff_t)in_len + 2)
 	{
 		pagc_error(rules->err_p, "rules_add_rule: Too many rules for allocated memory.");
 		return 5;
 	}
 
-	for (i = 0;; i++, r++)
+	trie = rules->Trie;
+	links = rules->r_p->output_link;
+	r = rules->r;
+	key = &rules->r_p->key_space[rules->rule_number];
+	u = EPSILON;
+	rule_start = r;
+
+	for (i = 0; i < in_len; i++, r++)
 	{
-		if (i >= num)
-		{
-			pagc_error(rules->err_p, "rules_add_rule: invalid rule structure.");
-			return 6;
-		}
-
 		*r = rule[i];
-		if (*r == FAIL)
-		{
-			if (i == 0)
-				return 0;
-			break;
-		}
-		if (!is_input_symbol(*r))
-		{
-			pagc_error(
-			    rules->err_p, "rules_add_rule: Bad Input Token %d at rule %d", *r, rules->rule_number);
-			return 7;
-		}
-
 		if (trie[u][*r] == FAIL)
 		{
 			if (++rules->last_node >= MAXNODES)
@@ -209,66 +339,19 @@ rules_add_rule(RULES *rules, int num, const int *rule)
 				return 9;
 			rules->r_p->num_nodes = rules->last_node + 1;
 			if (!initialize_link(rules->err_p, links, rules->last_node))
-			{
 				return 10;
-			}
 		}
 		u = trie[u][*r];
 	}
+	*r++ = FAIL;
 
 	key->Input = rule_start;
-	key->Length = i;
-	if (key->Length == 0)
-	{
-		pagc_error(rules->err_p, "rules_add_rule: Error 0 length rule #%d", rules->rule_number);
-		return 11;
-	}
+	key->Length = in_len;
+	key->Output = r;
 
-	/* Output tokens follow the input terminator. */
-	r++;
-	rule_start = r;
-	while (TRUE)
-	{
-		i++;
-		if (i >= num)
-		{
-			pagc_error(rules->err_p, "rules_add_rule: invalid rule structure.");
-			return 6;
-		}
+	for (i = in_len + 1; i < sep2; i++, r++)
 		*r = rule[i];
-		if (*r == FAIL)
-			break;
-		if (!is_output_symbol(*r))
-		{
-			pagc_error(rules->err_p,
-				   "rules_add_rule: Rule File: Non-Token %d in Rule #%d\n",
-				   *r,
-				   rules->rule_number);
-			return 7;
-		}
-		r++;
-	}
-	key->Output = rule_start;
-
-	/* The final two tokens are the rule type and weight. */
-	if (i + 2 >= num)
-	{
-		pagc_error(rules->err_p, "rules_add_rule: rule too short, missing type/weight tokens.");
-		return 6;
-	}
-	t = rule[i + 1];
-	w = rule[i + 2];
-	if (t < 0 || t >= MAX_CL)
-	{
-		pagc_error(rules->err_p, "rules_add_rule: Rule File: Bad Type %d in Rule #%d\n", t, rules->rule_number);
-		return 7;
-	}
-	if (w < 0 || w >= NUMBER_OF_WEIGHTS)
-	{
-		pagc_error(
-		    rules->err_p, "rules_add_rule: Rule File: Bad Weight %d in Rule #%d\n", w, rules->rule_number);
-		return 7;
-	}
+	*r = FAIL;
 
 	classify_link(links, key, u, w, t);
 
@@ -360,14 +443,23 @@ read_rule_file(FILE *rule_file, RULE_PARAM *r_p, NODE **trie, ERR_PARAM *err_p)
 		key = r_p->key_space + rule_number;
 		u = EPSILON;
 		rule_start = r;
-		if (rule_start > rule_end)
+		if (rule_start >= rule_end)
 		{
 			pagc_error(err_p, "create_rules: Too many rules for allocated memory");
 			return FALSE;
 		}
 		for (i = 0;; i++, r++)
 		{
-			fscanf(rule_file, "%d", r);
+			if (r >= rule_end)
+			{
+				pagc_error(err_p, "create_rules: Too many rules for allocated memory");
+				return FALSE;
+			}
+			if (fscanf(rule_file, "%d", r) != 1)
+			{
+				pagc_error(err_p, "create_rules: Unexpected EOF in rule #%d", rule_number);
+				return FALSE;
+			}
 			if (*r == FAIL)
 				break;
 			if (!is_input_symbol(*r))
@@ -410,10 +502,24 @@ read_rule_file(FILE *rule_file, RULE_PARAM *r_p, NODE **trie, ERR_PARAM *err_p)
 
 		/* Output tokens follow the input terminator. */
 		r++;
+		if (r >= rule_end)
+		{
+			pagc_error(err_p, "create_rules: Too many rules for allocated memory");
+			return FALSE;
+		}
 		rule_start = r;
 		while (TRUE)
 		{
-			fscanf(rule_file, "%d", r);
+			if (r >= rule_end)
+			{
+				pagc_error(err_p, "create_rules: Too many rules for allocated memory");
+				return FALSE;
+			}
+			if (fscanf(rule_file, "%d", r) != 1)
+			{
+				pagc_error(err_p, "create_rules: Unexpected EOF in rule #%d", rule_number);
+				return FALSE;
+			}
 			if (*r == FAIL)
 				break;
 			if (!is_output_symbol(*r))
@@ -425,10 +531,22 @@ read_rule_file(FILE *rule_file, RULE_PARAM *r_p, NODE **trie, ERR_PARAM *err_p)
 			r++;
 		}
 		key->Output = rule_start;
+		if (r - rule_start != key->Length)
+		{
+			pagc_error(err_p,
+				   "create_rules: input/output length mismatch (%d vs %d) in rule #%d",
+				   key->Length,
+				   (int)(r - rule_start),
+				   rule_number);
+			return FALSE;
+		}
 
 		/* The final two tokens are the rule type and weight. */
-		fscanf(rule_file, "%d", &t);
-		fscanf(rule_file, "%d", &w);
+		if (fscanf(rule_file, "%d", &t) != 1 || fscanf(rule_file, "%d", &w) != 1)
+		{
+			pagc_error(err_p, "create_rules: Unexpected EOF reading type/weight for rule #%d", rule_number);
+			return FALSE;
+		}
 
 		classify_link(links, key, u, w, t);
 	}
