@@ -396,5 +396,56 @@ BEGIN
 END
 $bad_parse_rules$;
 
+\pset format unaligned
+-- Debug rule attribution must report the winning build_key (not first LIKE match)
+-- and emit rule_id = -1 for composite multi-rule candidates.
+CREATE TEMP TABLE t_dbg_attr_rules(id serial, rule text);
+INSERT INTO t_dbg_attr_rules(id, rule) VALUES
+	(10, '0 1 -1 1 5 -1 1 16'),
+	(20, '0 1 -1 1 5 -1 1 17');
+SELECT (r->>'rule_id')::bigint AS win_id, (r->>'rule_weight')::int AS win_weight
+FROM jsonb(debug_standardize_address('us_lex', 'us_gaz', 't_dbg_attr_rules', '1 MAIN', '')) AS d,
+     jsonb_array_elements(d->'rules') AS r
+WHERE (r->>'no')::int = 0;
+
+CREATE TEMP TABLE t_dbg_comp_rules(id serial, rule text);
+INSERT INTO t_dbg_comp_rules(id, rule) VALUES
+	(1, '0 -1 1 -1 3 17'),
+	(2, '1 -1 5 -1 2 17');
+SELECT (r->>'rule_id')::bigint AS comp_rule_id
+FROM jsonb(debug_standardize_address('us_lex', 'us_gaz', 't_dbg_comp_rules', '1 MAIN', '')) AS d,
+     jsonb_array_elements(d->'rules') AS r
+WHERE (r->>'no')::int = 0;
+
+CREATE TEMP TABLE t_dbg_text_id_rules(id text, rule text);
+INSERT INTO t_dbg_text_id_rules(id, rule) VALUES
+	('r01', '0 1 -1 1 5 -1 1 16'),
+	('r02', '0 1 -1 1 5 -1 1 17');
+SELECT house_num, name, (r->>'rule_id')::bigint AS text_rule_id, r->>'rule_string' AS text_rule_string
+FROM standardize_address('us_lex', 'us_gaz', 't_dbg_text_id_rules', '1 MAIN', ''),
+     jsonb(debug_standardize_address('us_lex', 'us_gaz', 't_dbg_text_id_rules', '1 MAIN', '')) AS d,
+     jsonb_array_elements(d->'rules') AS r
+WHERE (r->>'no')::int = 0;
+
+-- Equal-weight ties must follow native integer ORDER BY (2 before 10), not text order.
+CREATE TEMP TABLE t_dbg_order_rules(id int, rule text);
+INSERT INTO t_dbg_order_rules(id, rule) VALUES
+	(10, '0 1 -1 1 0 -1 1 17'),
+	(2, '0 1 -1 1 5 -1 1 17');
+SELECT house_num, name, building, (r->>'rule_id')::bigint AS order_rule_id
+FROM standardize_address('us_lex', 'us_gaz', 't_dbg_order_rules', '1 MAIN', ''),
+     jsonb(debug_standardize_address('us_lex', 'us_gaz', 't_dbg_order_rules', '1 MAIN', '')) AS d,
+     jsonb_array_elements(d->'rules') AS r
+WHERE (r->>'no')::int = 0;
+
+-- Whole-value numeric(12,2) rule IDs preserve integer attribution.
+CREATE TEMP TABLE t_dbg_numeric_id_rules(id numeric(12,2), rule text);
+INSERT INTO t_dbg_numeric_id_rules(id, rule) VALUES
+	(10.00, '0 1 -1 1 5 -1 1 17');
+SELECT (r->>'rule_id')::bigint AS numeric_rule_id
+FROM jsonb(debug_standardize_address('us_lex', 'us_gaz', 't_dbg_numeric_id_rules', '1 MAIN', '')) AS d,
+     jsonb_array_elements(d->'rules') AS r
+WHERE (r->>'no')::int = 0;
+\pset format aligned
 SELECT 'security_bounds_ok';
 -- End of security bounds regression.
