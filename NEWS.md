@@ -11,6 +11,10 @@
 
 ### Bug Fixes
 
+- Mark `standardize_address()` and `debug_standardize_address()` as `STABLE`
+  instead of `IMMUTABLE`; drop or redesign dependent expression indexes,
+  stored generated columns, and partition keys before upgrading or restoring
+  dumps (Darafei Praliaskouski)
 - Keep lexicon priorities consistent across installations
   (Darafei Praliaskouski, ported from PostGIS)
 - Accept rules with exactly 128 terms
@@ -45,6 +49,12 @@
 - Reject out-of-range rule weights before they can be used as load-value
   indexes (reported by Harsh Raj Singhania;
   fixed by Darafei Praliaskouski)
+- Fix `rule_space` overflow bounds, NULL lexicon/rule handling, debug JSON
+  escaping and empty-candidate state resets, `SPI_keepplan()` leak, quadratic
+  country-suffix scanning, `def_block_table` isolation, UTF-8 truncation,
+  `standardize_address` / `debug_standardize_address` `STABLE` volatility with
+  OID/relcache cache keys, mismatched US rules, US sequence config dumps, and
+  standalone `3.7` extension upgrades (Darafei Praliaskouski)
 
 ## Version 3.7.0
 

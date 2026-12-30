@@ -11,9 +11,11 @@ standalone changes, live in [NEWS.md](NEWS.md).
 
 ## Build and Install
 
-This is a PostgreSQL extension, and building it requires the PostgresSQL server headers, and regular expression library development headers.
+This is a PostgreSQL extension, and building it requires the PostgreSQL server headers, and regular expression library development headers.
 
-* Install PostgreSQL development packages (`postgresql-devel` or `postgresql-server-devel`)
+* Install PostgreSQL development packages (`postgresql-devel` or `postgresql-server-devel`).
+  Building requires PostgreSQL minor versions that provide `pg_mblen_unbounded`
+  and `t_isalpha_unbounded` (14.21+, 15.16+, 16.12+, 17.8+, 18.2+, or 19+).
 * Check access to the `pg_config` program on your path
 * Install [libpcre2](https://github.com/PCRE2Project/pcre2) and headers
 
@@ -44,7 +46,7 @@ make -j check
 ```
 
 `make check` creates a temporary install tree and PostgreSQL cluster, runs the
-regressions, and cleans everything up afterward. This requires PostgreSQL 16 or
+regressions, and cleans everything up afterward. This requires PostgreSQL 18 or
 newer because it relies on `extension_control_path`.
 
 If you want to inspect the temporary cluster after a failure, keep the scratch
@@ -71,9 +73,17 @@ psql -d address_db -c "CREATE EXTENSION address_standardizer"
 
 ## Upgrading
 
+> **Volatility change (`IMMUTABLE` -> `STABLE`):** `standardize_address()` and
+> `debug_standardize_address()` are now `STABLE` because they read lexicon,
+> gazetteer, and rules tables via SPI. Before upgrading (and before restoring
+> dumps into `4.0.0+`), drop or redesign any expression indexes, stored
+> generated columns, or partition keys that call either function; otherwise a
+> later dump/restore will fail because PostgreSQL permits only `IMMUTABLE`
+> functions in those objects.
+
 Databases that already have `address_standardizer` or
 `address_standardizer_data_us` installed from PostGIS (versions `2.2.0` through
-`3.6.x`) or standalone `3.7.0` can be upgraded in place:
+`3.6.x`) or standalone `3.7` / `3.7.0` can be upgraded in place:
 
 ```sql
 ALTER EXTENSION address_standardizer UPDATE;
@@ -81,7 +91,24 @@ ALTER EXTENSION address_standardizer_data_us UPDATE;
 ```
 
 Custom entries added to `us_lex`, `us_gaz`, and `us_rules` (with
-`is_custom = true`) are preserved during the upgrade.
+`is_custom = true`) are preserved during the upgrade. Custom rules are
+validated more strictly in `4.0` (matching input/output token counts, valid
+rule type and weight, and no trailing tokens); malformed custom rules are
+rejected with a `NOTICE` naming the failing rule.
+
+Early pre-split standalone `3.7` snapshots bundled `us_lex`, `us_gaz`, and
+`us_rules` directly inside `address_standardizer` instead of
+`address_standardizer_data_us`. On those databases, `ALTER EXTENSION
+address_standardizer UPDATE;` refreshes only the functions; before migrating,
+check and repair any `NULL` values in custom rows of `us_lex`, `us_gaz`, and
+`us_rules` (the new tables enforce `NOT NULL`), and note that in-place edits
+to shipped (`is_custom = false`) rows are not exported by `WHERE is_custom`
+so mark them `is_custom = true` (or back them up separately) first. Then
+migrate by exporting `WHERE is_custom` rows from all three tables, detaching
+and dropping those tables and sequences from `address_standardizer`, installing
+`address_standardizer_data_us`, re-importing the saved custom rows, and
+advancing each sequence with `setval(..., max(id))` (resolving any ID
+conflicts with shipped rows before import).
 
 ## Datasets
 
@@ -116,19 +143,15 @@ SELECT *
 
 SELECT *
   FROM standardize_address(
-        'SELECT seq, word::text, stdword::text, token FROM gaz UNION ALL SELECT seq, word::text, stdword::text, token FROM lex ',
-        'SELECT seq, word::text, stdword::text, token FROM gaz ORDER BY id',
-        'SELECT * FROM rules ORDER BY id',
-        'SELECT 0::int4 AS id, ''1071 B Ave''::text AS micro, ''Loxley, AL 36551''::text AS macro');
+        'us_lex', 'us_gaz', 'us_rules',
+        '1071 B Ave',
+        'Loxley, AL 36551');
 
 SELECT *
   FROM standardize_address(
-        'SELECT seq, word::text, stdword::text, token FROM lex ORDER BY id',
-        'SELECT seq, word::text, stdword::text, token FROM gaz ORDER BY id',
-        'SELECT * FROM rules ORDER BY id',
-        'SELECT 0::int4 AS id,
-           ''116 commonwealth ave apt a''::text AS micro,
-           ''west concord, ma 01742''::text AS macro');
+        'us_lex', 'us_gaz', 'us_rules',
+        '116 commonwealth ave apt a',
+        'west concord, ma 01742');
 ```
 
 ### Brazil (BR)

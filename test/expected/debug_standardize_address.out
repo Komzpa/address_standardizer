@@ -90,6 +90,6 @@ SELECT
 FROM rule_tokens;
  none_output_tokens | invalid_output_tokens 
 --------------------+-----------------------
-                  2 |                     0
+                  0 |                     0
 (1 row)
 

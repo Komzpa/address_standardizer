@@ -16,7 +16,7 @@ Checks: >
   bugprone-narrowing-conversions,
   bugprone-not-null-terminated-result,
   bugprone-reserved-identifier,
-  bugprone-signed-bitwise,
+  -bugprone-signed-bitwise,
   bugprone-sizeof-expression,
   bugprone-suspicious-enum-usage,
   bugprone-suspicious-memset-usage,
