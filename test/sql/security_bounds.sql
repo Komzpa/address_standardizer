@@ -368,5 +368,33 @@ WHERE e.extname = 'address_standardizer_data_us'
   AND cl.relkind = 'S'
   AND cl.relname IN ('us_lex_id_seq', 'us_gaz_id_seq', 'us_rules_id_seq');
 
+-- Reject malformed integer tokens, overflow, and tokens after a leading -1 terminator.
+CREATE TEMP TABLE t_bad_parse_rule(id serial, rule text);
+DO $bad_parse_rules$
+DECLARE
+	bad_rule text;
+	rejected boolean;
+BEGIN
+	FOREACH bad_rule IN ARRAY ARRAY[
+		'1 -1 5 -1 1 17abc',
+		'1 -1 5 -1 1 17 abc',
+		'1 -1 5 -1 1 4294967313',
+		'-1 6'
+	] LOOP
+		TRUNCATE t_bad_parse_rule;
+		INSERT INTO t_bad_parse_rule(rule) VALUES (bad_rule);
+		rejected := false;
+		BEGIN
+			PERFORM standardize_address('us_lex', 'us_gaz', 't_bad_parse_rule', '1 Main St', 'Boston, MA');
+		EXCEPTION WHEN OTHERS THEN
+			rejected := true;
+		END;
+		IF NOT rejected THEN
+			RAISE EXCEPTION 'malformed rule accepted: %', bad_rule;
+		END IF;
+	END LOOP;
+END
+$bad_parse_rules$;
+
 SELECT 'security_bounds_ok';
 -- End of security bounds regression.
