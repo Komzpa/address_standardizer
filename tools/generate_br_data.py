@@ -142,6 +142,7 @@ STREET_TYPES = [
     ("QD", "QUADRA", 2),
     ("QD.", "QUADRA", 2),
     ("Q.", "QUADRA", 2),
+    ("Q", "QUADRA", 2),
     ("SUPERQUADRA", "SUPERQUADRA", 2),
     ("SQS", "SUPERQUADRA SUL", 2),
     ("SQN", "SUPERQUADRA NORTE", 2),
@@ -242,17 +243,19 @@ UNIT_WORDS = [
     ("QUILOMETRO", "KM", 20),
     ("QUILÔMETRO", "KM", 20),
     # House-number headers participate in grammar matching but are not part of
-    # the standardized address.  An empty standard word lets a rule consume
-    # the header without leaking it into the unit or house-number fields.
-    ("NUMERO", "", 19),
-    ("NÚMERO", "", 19),
-    ("NUM", "", 19),
-    ("Nº", "", 19),
-    ("N.", "", 19),
+    # the standardized address.  QUALIF (3) keeps them distinct from BUILDH (19)
+    # unit headers so "Rua Augusta Apto 101" does not turn 101 into house_num.
+    ("NUMERO", "", 3),
+    ("NÚMERO", "", 3),
+    ("NUM", "", 3),
+    ("NÚM", "", 3),
+    ("Nº", "", 3),
+    ("N°", "", 3),
+    ("N.", "", 3),
     # The scanner discards the period, so retain the bare alias for the
     # dotted house-number header without redefining the real N direction.
-    ("N", "", 19),
-    ("NO", "", 19),
+    ("N", "", 3),
+    ("NO", "", 3),
     ("S/N", "S/N", 0),
     ("SN", "S/N", 0),
     ("SEM NUMERO", "S/N", 0),
@@ -397,6 +400,11 @@ def generate_br_lex_sql(output_path: str):
         if norm != word:
             entries.append((1, norm, normalize_text(stdword), tok))
 
+    # Single-letter identifiers used in blocks (Bloco D/E/L/N/O/R/S/Q) and
+    # lettered house suffixes (100D).
+    for letter in ("D", "E", "L", "N", "O", "Q", "R", "S"):
+        entries.append((1, letter, letter, 18))
+
     # Add Connectors
     for word, stdword, tok in CONNECTORS:
         entries.append((1, word, stdword, tok))
@@ -414,8 +422,9 @@ def generate_br_lex_sql(output_path: str):
             seen.add(key)
             unique_entries.append((seq, word.upper(), stdword.upper(), tok))
 
-    # Sort
-    unique_entries.sort(key=lambda x: (x[1], x[2], x[3]))
+    # Sort, keeping SINGLE (18) fallback definitions after primary entries such
+    # as DIRECT (22), TYPE (2), QUALIF (3), and STOPWORD (7).
+    unique_entries.sort(key=lambda x: (x[1], x[3] == 18, x[2], x[3]))
 
     # Calculate monotonic seq for identical words
     word_counters = {}
@@ -474,6 +483,7 @@ def generate_br_gaz_sql(output_path: str, ibge_data: list):
     gaz_entries.append(("BRASIL", "BRASIL", 1))
     gaz_entries.append(("BRAZIL", "BRASIL", 12))
     gaz_entries.append(("BR", "BRASIL", 12))
+    gaz_entries.append(("BRA", "BRASIL", 12))
     gaz_entries.append(("BR", "BR", 1))
     gaz_entries.append(("BR", "BR", 6))
 
@@ -641,15 +651,27 @@ def generate_br_rules_sql(output_path: str):
     rules.append(([2, 1, 22, 0], [4, 5, 7, 1], 1, 16))
     rules.append(([2, 1, 1, 22, 0], [4, 5, 5, 7, 1], 1, 16))
 
-    # Explicit house-number headers (Ex: Rua Augusta Numero 100).
+    # Explicit house-number headers (Ex: Rua Augusta Numero 100 / Nº 100A).
     # Keep the header out of the street name and map the following value to HOUSE.
     for word_count in range(1, 5):
         rules.append((
-            [2] + ([1] * word_count) + [19, 0],
+            [2] + ([1] * word_count) + [3, 0],
             [4] + ([5] * word_count) + [16, 1],
             1,
             16,
         ))
+    rules.append(([2, 1, 3, 23], [4, 5, 16, 1], 1, 16))
+    rules.append(([2, 1, 3, 0, 18], [4, 5, 16, 1, 1], 1, 17))
+
+    # Unit identifiers without a house number (Ex: Rua Augusta Apto 101, Bloco 2).
+    for unit_id, unit_out in [([0], [17]), ([1], [17]), ([18], [17]), ([23], [17]), ([0, 18], [17, 17])]:
+        weight = 17 if unit_id == [0, 18] else 16
+        rules.append(([2, 1, 19] + unit_id, [4, 5, 16] + unit_out, 1, weight))
+    rules.append(([2, 18, 0, 19, 0], [4, 5, 1, 16, 17], 1, 17))
+    rules.append(([2, 0, 0], [4, 5, 1], 1, 17))       # Ex: Rua 1, 100
+    rules.append(([2, 0, 3, 0], [4, 5, 16, 1], 1, 16)) # Ex: Rua 1 Numero 100
+    rules.append(([2, 0, 1, 0], [4, 5, 5, 1], 1, 16)) # Ex: Rua 7 de Setembro, 100
+    rules.append(([2, 0, 19, 0], [16, 17, 16, 17], 1, 15)) # Ex: Q. 10 Lote 5
 
     # Letter-suffixed and mixed house numbers (Ex: Rua Augusta 100A).
     # The scanner can expose a suffix as NUMBER + SINGLE or as one MIXED token.
@@ -674,7 +696,7 @@ def generate_br_rules_sql(output_path: str):
         ([1, 7, 1], [5, 5, 5], 12),
     ]:
         rules.append((input_prefix + [23], output_prefix + [1], 1, weight))
-        rules.append((input_prefix + [0, 18], output_prefix + [1, 1], 1, weight))
+        rules.append((input_prefix + [0, 18], output_prefix + [1, 1], 1, min(weight + 1, 17)))
 
     # 2. [TYPE] [STREET...] [NUMBER] [UNITH] [NUMBER/WORD]
     # Ex: Rua Augusta 100 Apto 101 / Av Paulista 1000 Bloco B
@@ -783,6 +805,7 @@ def generate_br_rules_sql(output_path: str):
     rules.append(([6, 1, 9, 0, 20, 0], [4, 5, 5, 5, 8, 1], 1, 16)) # Ex: Rodovia BR-101 Km 150
     rules.append(([6, 6, 0], [4, 5, 5], 1, 17))                    # Ex: Rodovia BR 101
     rules.append(([6, 1, 9, 0], [4, 5, 5, 5], 1, 12))              # Ex: Rodovia BR-101
+    rules.append(([6, 0], [5, 5], 1, 17))                          # Ex: BR-101, GO-020
 
     # A number after a named road is a property number, not part of the name.
     rules.append(([6, 1, 0], [4, 5, 1], 1, 16))                    # Ex: Rodovia Anhanguera 100
@@ -816,6 +839,8 @@ def generate_br_rules_sql(output_path: str):
     rules.append(([10, 11, 0], [10, 11, 13], 0, 17))
     rules.append(([10, 11, 0, 0], [10, 11, 13, 13], 0, 17))
     rules.append(([10, 11, 12], [10, 11, 12], 0, 17))
+    rules.append(([10, 11, 12, 0], [10, 11, 12, 13], 0, 17))
+    rules.append(([10, 11, 12, 0, 0], [10, 11, 12, 13, 13], 0, 17))
     rules.append(([10, 11, 0, 12], [10, 11, 13, 12], 0, 17))
     rules.append(([10, 11, 0, 0, 12], [10, 11, 13, 13, 12], 0, 17))
     rules.append(([10, 0], [10, 13], 0, 16))
@@ -876,6 +901,11 @@ def generate_br_rules_sql(output_path: str):
     # 7. [POSTAL] only
     rules.append(([0], [13], 0, 14))
     rules.append(([0, 0], [13, 13], 0, 14))
+
+    # 10. EXTRA unit clauses (composed cleanly after any street clause)
+    for unit_id, unit_out in [([0], [17]), ([1], [17]), ([18], [17]), ([23], [17]), ([0, 18], [17, 17])]:
+        weight = 17 if unit_id == [0, 18] else 16
+        rules.append(([19] + unit_id, [16] + unit_out, 4, weight))
 
     # -------------------------------------------------------------
     # C. Write SQL Output (with automatic deduplication)
