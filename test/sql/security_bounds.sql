@@ -446,6 +446,33 @@ SELECT (r->>'rule_id')::bigint AS numeric_rule_id
 FROM jsonb(debug_standardize_address('us_lex', 'us_gaz', 't_dbg_numeric_id_rules', '1 MAIN', '')) AS d,
      jsonb_array_elements(d->'rules') AS r
 WHERE (r->>'no')::int = 0;
+-- Encoding-aware state boundaries, NB province, ON/CA disambiguation, and # units.
+SELECT t.addr, p.city, p.state, p.country, p.zip
+FROM (VALUES
+	('1 Main St, Criciúma'),
+	('1 Main St, Boston—MA 02109'),
+	(U&'1 Main St, Boston\202FMA 02109'),
+	(U&'1 Main St, Boston\00B7MA 02109'),
+	(U&'1 Main St, Toronto\00A0ON, CA'),
+	(U&'1 Main St, Boston, MA 02108 United\00A0States'),
+	('100 Main St, Moncton, NB'),
+	('100 Main St, Toronto, ON, CA'),
+	('100 Main St, Ontario, CA')
+) AS t(addr)
+CROSS JOIN LATERAL parse_address(t.addr) AS p;
+SELECT p.city, p.state, p.zip
+FROM (VALUES
+	(U&'1 Main St, Boston\0085MA 02109'),
+	(U&'1 Main St, Boston\1680MA 02109'),
+	(U&'1 Main St, Boston\2028MA 02109'),
+	(U&'1 Main St, Boston\2029MA 02109'),
+	(U&'1 Main St, Boston\3001MA 02109'),
+	(U&'1 Main St, Boston\FF0CMA 02109')
+) AS t(addr)
+CROSS JOIN LATERAL parse_address(t.addr) AS p;
+SELECT s.house_num, s.name, s.suftype, s.unit
+FROM (VALUES ('123 Main St #A'), ('123 Main St #E')) AS t(addr)
+CROSS JOIN LATERAL standardize_address('us_lex', 'us_gaz', 'us_rules', t.addr, 'Boston, MA') AS s;
 \pset format aligned
 SELECT 'security_bounds_ok';
 -- End of security bounds regression.
